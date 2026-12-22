@@ -1,0 +1,158 @@
+// Small DOM helpers and the pieces that several pages share.
+import { SETUP } from './calc.js';
+import { CATEGORIES, ELEMENTS, data, keyName, link, set, setup, state, unitLink } from './store.js';
+
+/** h('a', { class: 'x', href: '#', onclick: f, style: { '--w': '50%' } }, 'text', node) */
+export function h(tag, props, ...children) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props ?? {})) {
+    if (v == null || v === false) continue;
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'style') for (const [name, value] of Object.entries(v)) el.style.setProperty(name, value);
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  el.append(...children.flat(Infinity).filter(c => c != null && c !== false));
+  return el;
+}
+
+export const icon = unit => h('img', { class: 'icon', src: `img/icon/${unit.id}.webp`, width: 56, height: 38, loading: 'lazy', alt: '' });
+
+export const sprite = (unit, alt = '') => h('img', {
+  class: 'sprite', src: `img/unit/${unit.id}.webp`, width: unit.z[0], height: unit.z[1], loading: 'lazy', alt,
+});
+
+export const elementIcons = unit => unit.e.length > 0 && h('span', {
+  class: 'els', role: 'img', 'aria-label': unit.e.map(e => ELEMENTS[e]).join(', '),
+}, unit.e.map(e => h('i', { style: { '--i': e } })));
+
+export const mainCategories = unit => unit.c.filter(c => CATEGORIES[c]);
+
+export const title = text => h('h2', { class: 'bar' }, h('span', null, text));
+
+/** Buttons of which one can be on. `on()` tells which; pressing it again turns it off unless `keep`. */
+export function choice(label, options, on, pick, { keep = false, className = 'chips' } = {}) {
+  const buttons = Object.entries(options).map(([value, { text, title }]) => h('button', {
+    type: 'button', class: 'key', title, 'aria-label': title, value,
+    onclick: () => pick(!keep && on() === value ? '' : value),
+  }, text));
+  const node = h('div', { class: className, role: 'group', 'aria-label': label }, buttons);
+  node.update = () => buttons.forEach(b => b.setAttribute('aria-pressed', on() === b.value));
+  node.update();
+  return node;
+}
+
+/** On phones the row of categories scrolls sideways: bring the chosen one into view. */
+export function reveal(node) {
+  const chosen = node.querySelector('.filters .chips [aria-pressed=true]');
+  if (chosen) chosen.parentNode.scrollLeft = chosen.offsetLeft - 60;
+}
+
+/** Element and category filters, shared by the team, damage, leader and overdrive pages. */
+export function filters() {
+  const elements = choice('Element', Object.fromEntries(ELEMENTS.map((name, i) => [
+    name.toLowerCase(), { title: name, text: h('i', { style: { '--i': i } }) },
+  ])), () => state.e, e => set({ e, t: '' }), { className: 'elements' });
+  const groups = choice('Category', Object.fromEntries(
+    Object.entries(CATEGORIES).map(([k, [short, full]]) => [k, { text: short, title: full }]),
+  ), () => state.c, c => set({ c, t: '' }));
+  const others = h('select', { 'aria-label': 'Role, game or other group', onchange: () => set({ c: others.value, t: '' }) },
+    h('option', { value: '' }, 'Role, game or other group'),
+    Object.entries(data.groups).map(([value, name]) => h('option', { value }, name)));
+  const node = h('div', { class: 'filters' }, elements, groups, others);
+  node.update = () => {
+    elements.update();
+    groups.update();
+    others.value = data.groups[state.c] ? state.c : '';
+  };
+  return node;
+}
+
+/** Party support, gear and enemy: the same for every unit. */
+export function settings() {
+  const now = () => {
+    const values = setup();
+    return Object.values(SETUP).flat().filter(([key, , , standard]) => values[key] !== standard).map(([key]) => `${key}:${values[key]}`).join();
+  };
+  const inputs = {};
+  const changed = h('span', { class: 'changed' }, 'changed');
+  const node = h('details', { class: 'panel party' }, h('summary', null, 'Party support, gear and enemy ', changed),
+    h('p', { class: 'note' }, "Every unit gets the same support and gear. A unit's own buff, amplify, killer or imperil replaces the party's when it is higher."),
+    Object.entries(SETUP).map(([name, fields]) => h('fieldset', null, h('legend', null, name), h('div', { class: 'grid' },
+      fields.map(([key, label, unit, standard]) => {
+        inputs[key] = h('input', {
+          type: 'number', inputmode: 'decimal', min: key === 'defence' ? 1 : 0, step: 'any',
+          oninput: () => {
+            const value = Math.max(0, inputs[key].valueAsNumber || 0);
+            const rest = now().split(',').filter(part => part && !part.startsWith(`${key}:`));
+            set({ set: (value === standard ? rest : [...rest, `${key}:${value}`]).join() });
+          },
+        });
+        return h('label', null, label + (unit && ` (${unit})`), inputs[key]);
+      })))));
+  const reset = h('button', { type: 'button', class: 'button', onclick: () => {
+    node.firstChild.focus(); // first, because a focused input keeps what was typed
+    set({ set: '' });
+  } }, 'Back to the defaults');
+  node.append(reset);
+  node.update = () => {
+    const values = setup();
+    for (const [key, input] of Object.entries(inputs)) {
+      if (input !== document.activeElement) input.value = values[key];
+    }
+    reset.disabled = changed.hidden = !now();
+  };
+  node.update();
+  return node;
+}
+
+/** A line in a list: icon, name, what it is for, value. */
+export const line = (unit, about, value, extra) => h('li', { class: 'line' },
+  icon(unit),
+  h('span', { class: 'who' }, h('a', { href: unitLink(unit), 'data-unit': unit.slug }, unit.n), about && h('small', null, about)),
+  h('b', null, value), extra);
+
+/** Links carry the filters and settings; bring those of lines that stay on the page up to date. */
+export const refreshLinks = node => node.querySelectorAll('[data-unit]').forEach(a => { a.href = link(`unit/${a.dataset.unit}`); });
+
+/** ['rebel', 'e2'] reads "Rebellion and Lightning". */
+export const forWhom = keys => keys.map(keyName).join(' and ') || 'all units';
+
+/** The same for the result of a ranking in advice.js: "Saviors or Chaos". */
+export const forAnyOf = lists => lists.map(forWhom).join(' or ');
+
+/** A few amplify fields raise only physical or only magic damage. */
+export const amplifyLimit = unit => unit.fo ? `${unit.fo} damage only` : '';
+
+/** Shows `size` items of a list and a button for more. `draw` turns an item into a node. */
+export function paged(list, size, draw) {
+  const more = h('button', { type: 'button', class: 'button more', hidden: true });
+  let items = [], shown = 0;
+  const grow = (step = size) => {
+    const from = shown;
+    shown = Math.min(items.length, shown + step);
+    list.append(...items.slice(from, shown).map(draw));
+    more.hidden = shown === items.length;
+    more.textContent = `Show ${Math.min(size, items.length - shown)} more of ${items.length}`;
+    return list.children[from];
+  };
+  more.addEventListener('click', () => grow()?.querySelector('a')?.focus());
+  return {
+    more,
+    show(next) {
+      const step = next.length === items.length ? Math.max(shown, size) : size; // only the order changed: keep the length
+      items = next;
+      shown = 0;
+      list.replaceChildren();
+      grow(step);
+    },
+  };
+}
+
+/** Damage in the game's own damage digits, as a whole number of trillions, millions or units. */
+export function drawDigits(node, n) {
+  const [size, name, word] = [[1e12, 'T', 'trillion'], [1e6, 'M', 'million']].find(([size]) => n >= size * 1000) ?? [1, '', ''];
+  const text = Math.round(n / size).toLocaleString('en');
+  node.setAttribute('aria-label', `${text} ${word}`);
+  node.replaceChildren(...[...text].map(c =>
+    h('i', { class: c === ',' && 'comma', style: { '--i': c === ',' ? 10 : c } })), name);
+}

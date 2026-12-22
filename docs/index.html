@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'">
+<title>FFBE Offline Tools</title>
+<meta name="description" content="Team builder, damage ranking, leaders, fields and a damage calculator for Final Fantasy Brave Exvius, for everyone who plays FFBE Offline.">
+<meta name="theme-color" content="#050a20">
+<meta property="og:title" content="FFBE Offline Tools">
+<meta property="og:description" content="Pick an element. Get the strongest units, their leaders, fields and overdrives.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://hieu-lee.github.io/ffbe-offline-tools/img/social.jpg">
+<link rel="icon" href="img/favicon.png">
+<link rel="stylesheet" href="style.css">
+<link rel="preload" href="data.json" as="fetch" crossorigin>
+<link rel="modulepreload" href="js/main.js">
+<link rel="modulepreload" href="js/store.js">
+<link rel="modulepreload" href="js/ui.js">
+<link rel="modulepreload" href="js/calc.js">
+<script type="module" src="js/main.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site">
+  <a class="brand" href="#/team" data-page="team">FFBE Offline Tools</a>
+  <nav aria-label="Pages">
+    <a href="#/team" data-page="team"><i></i>Team</a>
+    <a href="#/damage" data-page="damage"><i></i>Damage</a>
+    <a href="#/leaders" data-page="leaders"><i></i>Leaders</a>
+    <a href="#/fields" data-page="fields"><i></i>Fields</a>
+    <a href="#/calculator" data-page="calculator"><i></i>Calculator</a>
+  </nav>
+  <form role="search">
+    <input id="lookup" type="search" list="units" placeholder="Find a unit" aria-label="Find a unit" autocomplete="off">
+    <datalist id="units"></datalist>
+  </form>
+</header>
+<main id="main" tabindex="-1"><noscript>This page needs JavaScript to rank units and calculate damage.</noscript></main>
+<footer class="site">
+  <p><a href="#/about" data-page="about">About the numbers, sources and credit</a></p>
+  <p>Fan project, not affiliated with Square Enix or gumi. Final Fantasy Brave Exvius art and names belong to their owners.</p>
+</footer>
+</body>
+</html>

@@ -1,0 +1,9 @@
+{
+  "name": "ffbe-offline-tools",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "start": "python3 -m http.server -d docs 8080"
+  }
+}

@@ -1,0 +1,136 @@
+// The data, the state that lives in the URL, and lookups over both.
+import { DEFAULTS } from './calc.js';
+
+export const ELEMENTS = ['Fire', 'Ice', 'Lightning', 'Water', 'Wind', 'Earth', 'Light', 'Dark'];
+
+/** key: [short name, full name in the game] */
+export const CATEGORIES = {
+  crystal: ['Crystal', 'Blessing of the Crystals'],
+  rebel: ['Rebellion', 'The Rebellion'],
+  evoke: ['Evocation', 'Evocation'],
+  gather: ['Gathering', 'The Gathering'],
+  royal: ['Royal Arms', 'Royal Arms'],
+  guard: ['Guardians', 'The Guardians'],
+  elite: ['Elite Soldiers', 'Elite Soldiers'],
+  chaos: ['Chaos', 'Harbingers of Chaos'],
+  savior: ['Saviors', 'The Saviors'],
+  flower: ['Flowers', 'Flowers of the Battlefield'],
+  sword: ['Swords', "Those Who Walk the Sword's Path"],
+  transcendent: ['Transcendent', 'The Transcendent'],
+  anniversary: ['Anniversary', 'Anniversary'],
+  clash: ['Clash', 'Clash of Wills'],
+};
+
+/** units, groups ({ id: name } of the smaller categories), and the units' support as flat lists */
+export let data;
+
+export async function load() {
+  const response = await fetch('data.json');
+  if (!response.ok) throw new Error(`data.json: ${response.status}`);
+  const { units, groups } = await response.json();
+  for (const unit of units) {
+    unit.slug = plain(unit.n).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    unit.search = plain([unit.n, ...unit.s ?? []].join(' '));
+  }
+  data = {
+    units, groups,
+    dealers: units.filter(u => u.d),
+    leaders: units.flatMap(unit => (unit.l ?? []).map(([keys, value]) => ({ unit, keys: keys ? keys.split('&') : [], value }))),
+    overdrives: units.flatMap(unit => (unit.o ?? []).filter(o => !o[3]).map(([key, kind, value]) => ({ unit, keys: [key], kind, value }))),
+    amplify: units.filter(u => u.fa), imperil: units.filter(u => u.fi), resist: units.filter(u => u.r),
+  };
+}
+
+const plain = s => s.normalize('NFD').replace(/[\u0300-\u036f']/g, '').toLowerCase();
+
+/** Units whose names or sheet names contain every typed word. */
+export function search(units, query) {
+  const words = plain(query).trim().split(/\s+/);
+  return units.filter(unit => words.every(word => unit.search.includes(word)));
+}
+
+/** The unit a typed name means: the exact name in any spelling, else the only one that fits. */
+export function find(units, name) {
+  const found = search(units, name);
+  return units.find(u => plain(u.n) === plain(name.trim())) ?? (found.length === 1 ? found[0] : undefined);
+}
+
+// ---------- state <-> URL ----------
+
+const shared = { e: '', c: '', set: '' };
+export let state = { path: 'team', ...shared };
+let listener = () => {};
+
+/** Text of a "#/path?..." link. Keeps filters and settings unless `extra` says otherwise. */
+export function link(path, extra = {}) {
+  const params = { e: state.e, c: state.c, set: state.set, ...extra };
+  const query = Object.entries(params).filter(([, v]) => v !== '' && v != null)
+    .map(([k, v]) => `${k}=${encodeURIComponent(v).replaceAll('%2C', ',').replaceAll('%3A', ':')}`);
+  return `#/${path}${query.length ? `?${query.join('&')}` : ''}`;
+}
+
+function read() {
+  const [path, query] = location.hash.replace(/^#\/?/, '').split('?');
+  const next = { path: path || 'team', ...shared, ...Object.fromEntries(new URLSearchParams(query)) };
+  if (!ELEMENTS.some(e => e.toLowerCase() === next.e)) next.e = '';
+  if (!Object.hasOwn(CATEGORIES, next.c) && !Object.hasOwn(data.groups, next.c)) next.c = '';
+  return next;
+}
+
+export function start(onChange) {
+  listener = onChange;
+  addEventListener('hashchange', () => {
+    state = read();
+    listener();
+  });
+  // Write a pending change into the page's own history entry before a click leaves it, so that Back finds it.
+  addEventListener('click', event => {
+    if (saving && event.target.closest?.('a')) save();
+  }, true);
+  state = read();
+  listener();
+}
+
+let saving = 0;
+
+/** Change part of the state in place: the view updates now, the address bar a moment later. */
+export function set(change) {
+  state = { ...state, ...change };
+  listener();
+  clearTimeout(saving);
+  saving = setTimeout(save, 250);
+}
+
+function save() {
+  clearTimeout(saving);
+  saving = 0;
+  const { path, ...rest } = state;
+  history.replaceState(null, '', link(path, rest));
+}
+
+// ---------- lookups ----------
+
+export const elementIndex = () => ELEMENTS.findIndex(e => e.toLowerCase() === state.e);
+
+/** Party, gear and enemy settings: the defaults plus what "set=leader:1500,defence:3300000" changes. */
+export function setup() {
+  const out = { ...DEFAULTS };
+  for (const part of state.set.split(',')) {
+    const [key, value] = part.split(':');
+    if (Object.hasOwn(DEFAULTS, key) && value && Number(value) >= 0) out[key] = Number(value);
+  }
+  return out;
+}
+
+export const unitLink = (unit, extra) => link(`unit/${unit.slug}`, extra);
+
+export const keyName = key => /^e\d$/.test(key) ? ELEMENTS[key[1]] : CATEGORIES[key]?.[0] ?? data.groups[key];
+
+/** The chosen element, if the unit has it: then its number is the one for a team of that element. */
+export const elementFor = unit => unit.e.includes(elementIndex()) ? elementIndex() : -1;
+
+/** Damage dealers that pass the element and category filter. */
+export function dealers() {
+  const e = elementIndex();
+  return data.dealers.filter(u => (e < 0 || u.e.includes(e)) && (!state.c || u.c.includes(state.c)));
+}
