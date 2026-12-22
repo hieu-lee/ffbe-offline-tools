@@ -326,13 +326,21 @@ class Game:
                     out['lb'] = max(out['lb'], values[0])
         return out
 
-    def resist_downs(self, unit):
-        """Highest elemental imperil the unit can put on an enemy with skills and limit bursts."""
-        out = [0] * 8
+    def debuffs(self, unit):
+        """The most the unit can put on an enemy with skills and limit bursts: elemental imperil (8 elements),
+        breaks (ATK DEF MAG SPR) and weapon imperil (16 weapon types)."""
+        resist, breaks, weapons = [0] * 8, [0] * 4, [0] * 16
         for e in self.kit(unit):
-            if not e.passive and e.on_enemy and e.kind == '33':
-                out = [max(a, -e[i + 1]) for i, a in enumerate(out)]
-        return out
+            if e.passive or not e.on_enemy:
+                continue
+            if e.kind == '33':
+                resist = [max(a, -e[i + 1]) for i, a in enumerate(resist)]
+            elif e.kind == '24':
+                breaks = [max(a, abs(e[i + 1])) for i, a in enumerate(breaks)]  # written with either sign
+            elif e.kind == '163':
+                for weapon in e.text(1).split('&'):
+                    weapons[int(weapon) - 1] = max(weapons[int(weapon) - 1], e[3])
+        return resist, breaks, weapons
 
     def overdrive(self, unit):
         """[(group key, effect, value, only for itself?)] at EX1, where overdrives reach their full strength."""

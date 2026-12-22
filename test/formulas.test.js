@@ -64,6 +64,13 @@ test('decoded leader for a category the game does not name', () => {
   assert.ok(unit('Scar').l.some(([keys, value]) => keys === key && value === 750));
 });
 
+test('decoded breaks and weapon imperils', () => {
+  const dancer = unit('Blood Dancer Ellesperis');
+  assert.deepEqual(dancer.br, [89, 90, 89, 89]); // ATK DEF MAG SPR, over both forms
+  assert.deepEqual(unit('Red-Eyed Sage Sol').br, [85, 89, 85, 89]); // the game writes some breaks as positive numbers
+  assert.deepEqual([dancer.w[3], new Set(dancer.w)], [40, new Set([25, 40])]); // katana 40%, every other weapon 25%
+});
+
 test('decoded element of the limit burst', () => {
   const hits = name => unit(name).d.map(form => form.e);
   assert.ok(hits('Pure-Hearted Vivi').some(e => String(e) === '7')); // a Fire unit that deals Dark
@@ -71,10 +78,13 @@ test('decoded element of the limit burst', () => {
   assert.ok(unit('Archmage Kefka').d.some(form => form.e.length === 0)); // magic, no element
 });
 
-test('one roster: unique names, and no unit is told apart by the version it came from', () => {
+test('every unit once, marked when Global never had it', () => {
   assert.equal(new Set(data.units.map(u => u.n)).size, data.units.length);
   assert.equal(new Set(data.units.map(u => u.id)).size, data.units.length);
-  assert.ok(!JSON.stringify(data).match(/\b(JP|GL|Global)\b/));
+  const jp = name => unit(name).jp;
+  assert.deepEqual(['Aya Brea', 'Voidmage Roca', 'Richt', 'Crimson Knight Rain'].map(jp), [undefined, undefined, undefined, undefined]);
+  assert.deepEqual(['Richt (JP)', 'Rising Star of Hope Roca', 'Asellus', 'Black Flame Hyoh'].map(jp), [1, 1, 1, 1]);
+  assert.ok(!data.units.some(u => u.id === '347000107')); // in the tables, but nobody can get it
 });
 
 test('Max Burst of a unit is the sheet formula with the same party and gear for everyone', () => {

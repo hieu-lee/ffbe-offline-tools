@@ -1,7 +1,7 @@
 // Team builder: the best damage dealers for a filter, and the support that covers the chosen party.
 import { fieldsFor, leadersFor, overdrivesFor } from '../advice.js';
 import { own, short, strongest } from '../calc.js';
-import { data, dealers, elementIndex, keyName, link, set, setup, state, unitLink } from '../store.js';
+import { dealers, elementIndex, keyName, link, roster, set, setup, state, unitLink } from '../store.js';
 import { amplifyLimit, filters, forAnyOf, h, line, refreshLinks, settings, sprite, title } from '../ui.js';
 
 const PARTY = 6;
@@ -29,8 +29,8 @@ export default function team() {
     const e = elementIndex(), values = setup();
     const ranked = dealers().map(unit => ({ unit, ...strongest(unit, values, e) })).sort((a, b) => b.value - a.value);
     const picked = state.t ? state.t.split(',') : ranked.slice(0, PARTY - 1).map(x => x.unit.id);
-    if (filter !== `${state.e} ${state.c}`) kept = new Set();
-    filter = `${state.e} ${state.c}`;
+    if (filter !== `${state.e} ${state.c} ${state.from}`) kept = new Set();
+    filter = `${state.e} ${state.c} ${state.from}`;
     if (state.t) picked.forEach(id => kept.add(id));
     const shown = ranked.filter((x, i) => i < SHOWN || kept.has(x.unit.id));
     const attackers = ranked.filter(x => picked.includes(x.unit.id)).slice(0, PARTY), members = attackers.map(x => x.unit);
@@ -38,7 +38,7 @@ export default function team() {
     const what = [e >= 0 && keyName(`e${e}`), state.c && keyName(state.c)].filter(Boolean).join(' ');
     heading.firstChild.textContent = what ? `${what} damage dealers` : 'Damage dealers';
     const full = members.length === PARTY;
-    count.textContent = !ranked.length ? 'No unit has both. Choose another element or category.'
+    count.textContent = !ranked.length ? 'No unit fits all filters. Choose another element, category or version.'
       : full ? `All ${PARTY} party slots are used. Press a unit in a gold frame to make room for another.`
         : `${members.length} of ${PARTY} party slots used. Press a unit to add or remove it; the support below follows your party.`;
     all.textContent = ranked.length === 1 ? 'See it in the ranking' : `Rank all ${ranked.length} units`;
@@ -46,7 +46,7 @@ export default function team() {
     for (const [panel, path, tab] of more) panel.more.href = link(path, { tab });
     all.hidden = !ranked.length;
 
-    const ids = units => units.map(u => u.id).join(), key = `${e} ${ids(shown.map(x => x.unit))} ${attackers.map(x => x.unit.id + own(x.form).shift)}`;
+    const ids = units => units.map(u => u.id).join(), key = `${state.from} ${e} ${ids(shown.map(x => x.unit))} ${attackers.map(x => x.unit.id + own(x.form).shift)}`;
     if (key === drawn) { // only a setting changed: same units, new numbers
       shown.forEach((x, i) => { cards.children[i].lastChild.textContent = short(x.value); });
       refreshLinks(node);
@@ -58,10 +58,10 @@ export default function team() {
     const draw = x => line(x.unit, [x.kind, forAnyOf(x.anyOf), x.limit].filter(Boolean).join(', '), `${x.value}%`,
       h('span', { class: 'coverage' }, `${x.n} of ${members.length}`));
     const none = members.length ? 'No unit offers this for the party.' : 'Add a unit to the party to see who supports it.';
-    panels.leaders.fill(leadersFor(members, data.leaders, e).slice(0, 6), draw, none);
-    panels.amplify.fill(fieldsFor(attackers, data.amplify, 'fa', e).slice(0, 6).map(x => ({ ...x, limit: amplifyLimit(x.unit) })), draw, none);
-    panels.imperil.fill(fieldsFor(attackers, data.imperil, 'fi', e).slice(0, 6), draw, none);
-    panels.overdrives.fill(overdrivesFor(members, data.overdrives, e, 2), draw, none);
+    panels.leaders.fill(leadersFor(members, roster().leaders, e).slice(0, 6), draw, none);
+    panels.amplify.fill(fieldsFor(attackers, roster().amplify, 'fa', e).slice(0, 6).map(x => ({ ...x, limit: amplifyLimit(x.unit) })), draw, none);
+    panels.imperil.fill(fieldsFor(attackers, roster().imperil, 'fi', e).slice(0, 6), draw, none);
+    panels.overdrives.fill(overdrivesFor(members, roster().overdrives, e, 2), draw, none);
   }
 
   function card({ unit, value }, members) {

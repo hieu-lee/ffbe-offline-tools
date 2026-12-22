@@ -17,6 +17,9 @@ ELEMENTS = ['Fire', 'Ice', 'Lightning', 'Water', 'Wind', 'Earth', 'Light', 'Dark
 DAMAGE = ['mod', 'boost', 'stat', 'base', 'flat', 'level', 'plus', 'lb', 'killer', 'buff', 'focus', 'imperil', 'evocation', 'evoke', 'shift']
 
 
+NOT_OBTAINABLE = {'347000107'}  # Aya Brea (Fire): in the tables, but no summon, event, mission or story gives this unit
+
+
 def dump(value, path):
     path.write_text(json.dumps(value, ensure_ascii=False, separators=(',', ':')) + '\n')
 
@@ -25,7 +28,7 @@ def best_forms(game):
     """[(base form, all forms)] per unit: the Neo Vision+ version where there is one, else Neo Vision, else 7 stars."""
     groups = defaultdict(list)
     for u in game.units.values():
-        if u[RARITY] == '7' and not u[UNIT_ID].startswith('7000'):  # 7000...: story guests, not playable
+        if u[RARITY] == '7' and not u[UNIT_ID].startswith('7000') and u[GROUP] not in NOT_OBTAINABLE:  # 7000...: story guests
             groups[u[GROUP] if u[GROUP] != '0' else u[UNIT_ID]].append(u)
     best = {}
     for forms in groups.values():
@@ -62,6 +65,7 @@ def describe(game, base, forms):
             leader[key] = max(leader.get(key, 0), value)
     fields = [game.field_effects(f) for f in forms]
     physical, magic = (highest([f[kind] for f in fields]) for kind in ('10', '11'))
+    resist, breaks, weapons = zip(*map(game.debuffs, forms))
     overdrive = {}
     for form in forms:
         for g, kind, value, alone in game.overdrive(form):
@@ -71,7 +75,9 @@ def describe(game, base, forms):
         'fa': highest([physical, magic]),
         'fi': highest([f['imperil'] for f in fields]),
         'fs': [max(f['stats'] for f in fields), max(f['lb'] for f in fields)],
-        'r': highest(map(game.resist_downs, forms)),
+        'r': highest(resist),
+        'br': highest(breaks),
+        'w': highest(weapons),
         'o': [[g, kind, v, int(alone)] for (g, kind, alone), v in overdrive.items()],
     }
     for k, v in support.items():
@@ -83,9 +89,7 @@ def describe(game, base, forms):
 
 
 def rename(units):
-    """Names of units from the Japanese version carry a mark; drop it and tell namesakes apart by element."""
-    for u in units:
-        u['n'] = re.sub(r'\s*\(?\b(JP|jp)\b\)?', '', u['n'])
+    """Tell namesakes apart by element."""
     count = Counter(u['n'] for u in units)
     for u in units:
         if count[u['n']] > 1:
@@ -100,9 +104,12 @@ def rename(units):
 def main(tables, packs, xlsx):
     game = Game(tables)
     units, forms_of = [], {}
+    had_global = set(json.loads((ROOT / 'tools/global_units.json').read_text()))
     for base, forms in best_forms(game):
         u = describe(game, base, forms)
         if u:
+            if base[UNIT_ID][:7] not in had_global:  # an id is a unit (7 digits), then its form and rarity
+                u['jp'] = 1
             units.append(u)
             forms_of[base[SERIES]] = u
     rename(units)

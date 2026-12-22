@@ -1,6 +1,6 @@
 // Small DOM helpers and the pieces that several pages share.
 import { SETUP } from './calc.js';
-import { CATEGORIES, ELEMENTS, data, keyName, link, set, setup, state, unitLink } from './store.js';
+import { CATEGORIES, ELEMENTS, VERSIONS, data, keyName, link, set, setup, state, unitLink } from './store.js';
 
 /** h('a', { class: 'x', href: '#', onclick: f, style: { '--w': '50%' } }, 'text', node) */
 export function h(tag, props, ...children) {
@@ -27,13 +27,19 @@ export const elementIcons = unit => unit.e.length > 0 && h('span', {
 
 export const mainCategories = unit => unit.c.filter(c => CATEGORIES[c]);
 
+/** "NV+", "JP": what a unit is, in short. */
+export const marks = unit => [['', 'NV', 'NV+'][unit.v], unit.jp && 'JP'].filter(Boolean);
+
 export const title = text => h('h2', { class: 'bar' }, h('span', null, text));
 
 /** Buttons of which one can be on. `on()` tells which; pressing it again turns it off unless `keep`. */
 export function choice(label, options, on, pick, { keep = false, className = 'chips' } = {}) {
   const buttons = Object.entries(options).map(([value, { text, title }]) => h('button', {
     type: 'button', class: 'key', title, 'aria-label': title, value,
-    onclick: () => pick(!keep && on() === value ? '' : value),
+    onclick: () => {
+      if (on() !== value) pick(value);
+      else if (!keep) pick('');
+    },
   }, text));
   const node = h('div', { class: className, role: 'group', 'aria-label': label }, buttons);
   node.update = () => buttons.forEach(b => b.setAttribute('aria-pressed', on() === b.value));
@@ -47,8 +53,9 @@ export function reveal(node) {
   if (chosen) chosen.parentNode.scrollLeft = chosen.offsetLeft - 60;
 }
 
-/** Element and category filters, shared by the team, damage, leader and overdrive pages. */
+/** Version, element and category filters, shared by the team, damage, leader and overdrive pages. */
 export function filters() {
+  const versions = choice('Version', VERSIONS, () => state.from, from => set({ from, t: '' }), { keep: true, className: 'versions' });
   const elements = choice('Element', Object.fromEntries(ELEMENTS.map((name, i) => [
     name.toLowerCase(), { title: name, text: h('i', { style: { '--i': i } }) },
   ])), () => state.e, e => set({ e, t: '' }), { className: 'elements' });
@@ -58,8 +65,9 @@ export function filters() {
   const others = h('select', { 'aria-label': 'Role, game or other group', onchange: () => set({ c: others.value, t: '' }) },
     h('option', { value: '' }, 'Role, game or other group'),
     Object.entries(data.groups).map(([value, name]) => h('option', { value }, name)));
-  const node = h('div', { class: 'filters' }, elements, groups, others);
+  const node = h('div', { class: 'filters' }, versions, elements, groups, others);
   node.update = () => {
+    versions.update();
     elements.update();
     groups.update();
     others.value = data.groups[state.c] ? state.c : '';

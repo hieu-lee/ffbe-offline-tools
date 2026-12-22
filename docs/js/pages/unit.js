@@ -1,8 +1,8 @@
 // One unit: where its number comes from, what would raise it, what it brings and what goes well with it.
 import { fieldsFor, leadersFor, overdrivesFor } from '../advice.js';
 import { STATS, burst, deals, effective, factors, gains, own, short, strongest } from '../calc.js';
-import { ELEMENTS, data, elementFor, keyName, link, setup, state } from '../store.js';
-import { amplifyLimit, drawDigits, elementIcons, forAnyOf, forWhom, h, line, mainCategories, refreshLinks, settings, sprite, title } from '../ui.js';
+import { ELEMENTS, VERSIONS, data, elementFor, keyName, link, roster, setup, state } from '../store.js';
+import { amplifyLimit, drawDigits, elementIcons, forAnyOf, forWhom, h, line, mainCategories, marks, refreshLinks, settings, sprite, title } from '../ui.js';
 
 export default function unitPage() {
   const slug = state.path.split('/')[1];
@@ -15,25 +15,26 @@ export default function unitPage() {
   const caption = h('p', { class: 'note' });
   const main = mainCategories(unit);
   const tagLinks = main.map(c => h('a', { class: 'tag' }, keyName(c)));
-  const tags = h('p', { class: 'facts' }, elementIcons(unit), tagLinks, h('small', null, unit.c.filter(c => !main.includes(c)).map(keyName).join(', ')));
+  const tags = h('p', { class: 'facts' }, elementIcons(unit), tagLinks, h('small', null, [...marks(unit), ...unit.c.filter(c => !main.includes(c)).map(keyName)].join(', ')));
   const compare = h('a', { class: 'button' }, 'Add to calculator');
   const team = h('a', { class: 'button' }, 'Build a team around it');
   const left = h('div'), right = h('div');
   const panel = unit.d && settings();
-  let ownPanel, together, drawnForm;
+  let ownPanel, together, drawnForm, drawnFrom;
 
   function update() {
     tagLinks.forEach((a, i) => { a.href = link('damage', { c: main[i], e: '' }); });
     compare.href = link('calculator', { add: unit.id });
-    team.href = link('team', { t: unit.id, e: '', c: '' });
+    team.href = link('team', { t: unit.id, e: '', c: '', from: VERSIONS[state.from].has(unit) ? state.from : '' });
     // The same number as in the list the visitor comes from: with a chosen element only its amplify counts.
     const e = elementFor(unit);
     const { form, row, party, value } = unit.d ? strongest(unit, setup(), e) : {};
-    if (!ownPanel || form !== drawnForm) { // neither depends on the settings
+    if (!ownPanel || form !== drawnForm || state.from !== drawnFrom) { // neither depends on the settings
       ownPanel = brings(unit, form);
       together = form && partners(unit, form);
     }
     drawnForm = form;
+    drawnFrom = state.from;
     if (!form) {
       left.replaceChildren(ownPanel);
       return;
@@ -107,22 +108,30 @@ function raise(row, party) {
 function partners(unit, form) {
   const others = list => list.filter(x => (x.unit ?? x) !== unit);
   const draw = kind => x => line(x.unit, `${kind}${x.kind ? `, ${x.kind.toLowerCase()},` : ''} for ${forAnyOf(x.anyOf)}${kind === 'Amplify field' && x.unit.fo ? `, ${amplifyLimit(x.unit)}` : ''}`, `${x.value}%`);
-  return h('section', { class: 'panel' }, title('Goes well with'), h('ul', { class: 'lines' },
-    leadersFor([unit], others(data.leaders), -1).slice(0, 3).map(draw('Leader')),
-    fieldsFor([{ unit, form }], others(data.amplify), 'fa', -1).slice(0, 3).map(draw('Amplify field')),
-    fieldsFor([{ unit, form }], others(data.imperil), 'fi', -1).slice(0, 2).map(draw('Enemy imperil field')),
-    overdrivesFor([unit], others(data.overdrives), -1, 1).map(draw('Overdrive'))));
+  return h('section', { class: 'panel' }, title('Goes well with'),
+    state.from && h('p', { class: 'note' }, `Only ${VERSIONS[state.from].text} units, as chosen in the filters.`), h('ul', { class: 'lines' },
+    leadersFor([unit], others(roster().leaders), -1).slice(0, 3).map(draw('Leader')),
+    fieldsFor([{ unit, form }], others(roster().amplify), 'fa', -1).slice(0, 3).map(draw('Amplify field')),
+    fieldsFor([{ unit, form }], others(roster().imperil), 'fi', -1).slice(0, 2).map(draw('Enemy imperil field')),
+    overdrivesFor([unit], others(roster().overdrives), -1, 1).map(draw('Overdrive'))));
 }
+
+const WEAPONS = ['Dagger', 'Sword', 'Great sword', 'Katana', 'Staff', 'Rod', 'Bow', 'Axe', 'Hammer', 'Spear', 'Instrument', 'Whip',
+  'Throwing weapon', 'Gun', 'Mace', 'Fist'];
+
+/** [90, 80, 80, 80] with four names reads "ATK 90%; DEF, MAG, SPR 80%"; a long rest is only "all others". */
+function grouped(list, names, what) {
+  const values = [...new Set(list)].filter(Boolean).sort((a, b) => b - a);
+  return values.map((value, i) => {
+    const group = names.filter((_, k) => list[k] === value), rest = i > 0 && i === values.length - 1 && !list.includes(0);
+    return `${group.length === names.length ? `All ${what}` : rest && group.length > 3 ? 'all others' : group.join(', ')} ${value}%`;
+  }).join('; ');
+}
+
+const perElement = list => grouped(list, ELEMENTS, 'elements');
 
 /** The unit's own buffs and everything it does for others. */
 function brings(unit, form) {
-  const perElement = list => {
-    const values = [...new Set(list)].filter(Boolean).sort((a, b) => b - a);
-    return values.map(v => {
-      const names = ELEMENTS.filter((_, e) => list[e] === v);
-      return `${names.length === 8 ? 'All elements' : names.join(', ')} ${v}%`;
-    }).join('; ');
-  };
   const mine = form && own(form);
   const items = [
     mine && [`Base ${STATS[mine.stat]}`, `${mine.base} at level ${mine.level}, EX3, all pots`],
@@ -134,8 +143,9 @@ function brings(unit, form) {
     unit.fs?.[0] > 0 && ['Stat field', `${unit.fs[0]}%`],
     unit.fs?.[1] > 0 && ['Limit burst field', `${unit.fs[1]}%`],
     form?.a.some(Boolean) && ['Own amplify', perElement(form.a)],
+    unit.br && ['Breaks', grouped(unit.br, STATS, 'stats')],
     unit.r && ['Lowers resistance', perElement(unit.r)],
-    mine?.imperil > 0 && ['Weapon imperil', `${mine.imperil}%`],
+    unit.w && ['Weapon imperil', grouped(unit.w, WEAPONS, 'weapons')],
   ].filter(Boolean);
   return h('section', { class: 'panel' }, title('What it brings'),
     h('dl', null, items.map(([k, v]) => [h('dt', null, k), h('dd', null, v)])));

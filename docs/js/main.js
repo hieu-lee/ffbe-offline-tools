@@ -36,9 +36,9 @@ async function show() {
   } else {
     page?.update?.();
   }
-  if (name === 'team') party = { e: state.e, c: state.c, t: state.t };
+  if (name === 'team') party = { e: state.e, c: state.c, from: state.from, t: state.t };
   for (const a of nav) {
-    const same = a.dataset.page === 'team' && party.e === state.e && party.c === state.c;
+    const same = a.dataset.page === 'team' && party.e === state.e && party.c === state.c && party.from === state.from;
     a.href = link(a.dataset.page, same ? { t: party.t } : {});
     if (a.dataset.page === name) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
@@ -77,7 +77,7 @@ lookup.form.addEventListener('submit', event => {
   if (!name || !data) return;
   const unit = find(data.units, name) ?? (search(data.dealers, name).length ? null : search(data.units, name)[0]);
   if (unit) open(unit);
-  else go(link('damage', { q: name, e: '', c: '' }));
+  else go(link('damage', { q: name, e: '', c: '', from: '' }));
 });
 
 // The address belongs to the router, so the skip link moves the focus itself.

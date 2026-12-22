@@ -1,5 +1,5 @@
 // Fields, imperils and overdrives. Values per element are one table: a unit per row, an element per column.
-import { ELEMENTS, data, elementIndex, set, state, unitLink } from '../store.js';
+import { ELEMENTS, elementIndex, roster, set, state, unitLink } from '../store.js';
 import { amplifyLimit, choice, filters, forWhom, h, icon, line, paged, refreshLinks, reveal, title } from '../ui.js';
 
 const TABS = {
@@ -21,17 +21,17 @@ export default function fields() {
   function update() {
     tabs.update();
     bar.update();
-    const tab = TABS[now()], e = elementIndex(), key = `${now()} ${e} ${state.c}`;
+    const tab = TABS[now()], e = elementIndex(), key = `${now()} ${e} ${state.c} ${state.from}`;
     if (key === drawn) {
       refreshLinks(box);
       return;
     }
     drawn = key;
-    bar.hidden = now() !== 'overdrives';
+    bar.classList.toggle('short', now() !== 'overdrives'); // the tables have their own element buttons
     reveal(node);
     intro.textContent = tab.about + (tab.field ? ' Press an element to see its best units; gold marks the highest value.' : '');
     const pressed = document.activeElement.dataset.element;
-    box.replaceChildren(...tab.field ? matrix(data[tab.list], tab.field, e) : [now() === 'stats' ? stats() : overdrives(e)]);
+    box.replaceChildren(...tab.field ? matrix(roster()[tab.list], tab.field, e) : [now() === 'stats' ? stats() : overdrives(e)]);
     if (pressed) box.querySelector(`[data-element=${pressed}]`)?.focus();
   }
 
@@ -47,10 +47,10 @@ const groups = entries => h('div', { class: 'groups' }, entries.map(([name, list
 }));
 
 const stats = () => groups(['ATK and MAG', 'Limit burst damage'].map((name, i) =>
-  [name, data.units.filter(u => u.fs?.[i]).map(unit => ({ unit, value: unit.fs[i] }))]));
+  [name, roster().units.filter(u => u.fs?.[i]).map(unit => ({ unit, value: unit.fs[i] }))]));
 
 function overdrives(e) {
-  const wanted = data.overdrives.filter(o => (e < 0 && !state.c) || o.keys[0] === `e${e}` || o.keys[0] === state.c);
+  const wanted = roster().overdrives.filter(o => (e < 0 && !state.c) || o.keys[0] === `e${e}` || o.keys[0] === state.c);
   const kinds = [...new Set(wanted.map(o => o.kind))];
   return kinds.length ? groups(kinds.map(kind =>
     [kind, wanted.filter(o => o.kind === kind).map(o => ({ ...o, about: forWhom(o.keys) }))]))

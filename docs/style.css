@@ -23,7 +23,7 @@ body {
   color: var(--text);
   background: linear-gradient(transparent 700px, var(--night) 1385px), url(img/ui/backdrop.webp) center top / max(100%, 640px) 1385px no-repeat var(--night);
 }
-main { max-width: 1180px; margin: 0 auto; padding: 0 20px 48px; min-height: 80vh; }
+main { max-width: 1180px; margin: 0 auto; padding: 0 20px 48px; min-height: 100vh; } /* keeps the footer from jumping while a page loads */
 main:focus { outline: none; }
 
 h1, h2, .brand { font-family: var(--serif); font-weight: 700; line-height: 1.15; margin: 0; text-wrap: balance; }
@@ -78,7 +78,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .button:hover, .key:hover { filter: brightness(1.25); }
 .button:disabled { opacity: .45; cursor: default; filter: none; }
 
-.chips { display: flex; flex-wrap: wrap; gap: 2px; margin: 0 -3px; }
+.chips, .versions { display: flex; flex-wrap: wrap; gap: 2px; margin: 0 -3px; }
+.versions { margin-bottom: 6px; }
+.filters.short > :not(.versions) { display: none; }
 .segment { margin-bottom: 4px; }
 h1 + .segment { margin-top: 14px; }
 .elements { display: flex; gap: 4px; margin: 0 0 8px; }
@@ -286,7 +288,7 @@ dd { margin: 0; }
   .ranking li { contain-intrinsic-size: auto 88px; }
   .ranking .sprite { width: 76px; height: 76px; }
   .ranking .who { font-size: .92rem; line-height: 1.2; }
-  .ranking small { display: none; }
+  .ranking small span { display: none; } /* no room for the categories */
   .ranking .els i { width: 19px; height: 19px; }
   .portrait { grid-template-columns: 1fr; gap: 12px; margin-top: 8px; }
   .stage { height: 260px; }

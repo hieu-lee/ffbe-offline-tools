@@ -1,7 +1,7 @@
 // Damage ranking. A row is built once; a changed setting only rewrites numbers and, if needed, the order.
 import { own, short, strongest } from '../calc.js';
-import { data, dealers, elementIndex, keyName, search as searchUnits, set, setup, state, unitLink } from '../store.js';
-import { elementIcons, filters, h, mainCategories, paged, settings, sprite } from '../ui.js';
+import { dealers, elementIndex, keyName, roster, search as searchUnits, set, setup, state, unitLink } from '../store.js';
+import { elementIcons, filters, h, mainCategories, marks, paged, settings, sprite } from '../ui.js';
 
 // What the list shows and sorts by: [label, number of a result, its text]
 const SORTS = {
@@ -22,8 +22,9 @@ export default function damage() {
   const clear = h('button', { type: 'button', class: 'button', onclick: () => {
     search.focus(); // the button is about to hide
     search.value = '';
-    set({ q: '', e: '', c: '' });
+    set({ q: '', e: '', c: '', from: '' });
   } }, 'Clear search and filters');
+  const without = h('p', { class: 'note' });
   const rows = new Map();
   let results = new Map(), order = null;
 
@@ -31,7 +32,7 @@ export default function damage() {
     if (!rows.has(unit)) {
       const rank = h('span', { class: 'rank' }), value = h('b'), meter = h('span', { class: 'meter' });
       rows.set(unit, { rank, value, meter, el: h('li', null, h('a', { href: unitLink(unit) }, rank, sprite(unit),
-        h('span', { class: 'who' }, unit.n, h('small', null, mainCategories(unit).map(keyName).join(', '))),
+        h('span', { class: 'who' }, unit.n, h('small', null, marks(unit).join(', '), h('span', null, mainCategories(unit).map(c => `, ${keyName(c)}`)))),
         elementIcons(unit), meter, value)) });
     }
     paint(unit);
@@ -66,7 +67,8 @@ export default function damage() {
     order = next;
 
     summary.textContent = sorted.length === 1 ? '1 unit' : `${sorted.length} units`;
-    clear.hidden = !(state.q || state.e || state.c);
+    without.textContent = `Neo Vision units without a number, because their limit burst deals no damage or a kind the formula does not cover: ${roster().units.filter(u => u.v && !u.d).length}.`;
+    clear.hidden = !(state.q || state.e || state.c || state.from);
   }
 
   const node = h('div', null,
@@ -74,6 +76,6 @@ export default function damage() {
     h('p', { class: 'intro' }, 'Max Burst is the damage of one limit burst with every boost up, before enemy defence. Use it to compare units, not as the number you will see in battle. Qa stands for quadrillion, T for trillion.'),
     h('div', { class: 'tools' }, h('label', null, 'Search', search), h('label', null, 'Sort by', sort)),
     bar, panel, h('div', { class: 'tools' }, summary, clear), list, page.more,
-    h('p', { class: 'note' }, `${data.units.filter(u => u.v && !u.d).length} more Neo Vision units have no number: their limit burst deals no damage, or a kind of damage the formula does not cover.`));
+    without);
   return { node, update };
 }

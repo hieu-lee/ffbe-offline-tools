@@ -21,7 +21,14 @@ export const CATEGORIES = {
   clash: ['Clash', 'Clash of Wills'],
 };
 
-/** units, groups ({ id: name } of the smaller categories), and the units' support as flat lists */
+/** Which units the site ranks and recommends: all of them, or those of one version of the old game. */
+export const VERSIONS = {
+  '': { text: 'All', title: 'All: GL and JP units', has: () => true },
+  gl: { text: 'GL', title: 'GL: units the Global version had', has: unit => !unit.jp },
+  jp: { text: 'JP', title: 'JP: units that Global never got', has: unit => unit.jp },
+};
+
+/** units, dealers (those with a damage number) and groups ({ id: name } of the smaller categories) */
 export let data;
 
 export async function load() {
@@ -34,6 +41,20 @@ export async function load() {
   }
   data = {
     units, groups,
+    dealers: units.filter(u => u.d),
+  };
+}
+
+const rosters = {};
+
+/** Units of the chosen version and their support as flat lists. */
+export function roster() {
+  return rosters[state.from] ??= lists(data.units.filter(VERSIONS[state.from].has));
+}
+
+function lists(units) {
+  return {
+    units,
     dealers: units.filter(u => u.d),
     leaders: units.flatMap(unit => (unit.l ?? []).map(([keys, value]) => ({ unit, keys: keys ? keys.split('&') : [], value }))),
     overdrives: units.flatMap(unit => (unit.o ?? []).filter(o => !o[3]).map(([key, kind, value]) => ({ unit, keys: [key], kind, value }))),
@@ -57,13 +78,13 @@ export function find(units, name) {
 
 // ---------- state <-> URL ----------
 
-const shared = { e: '', c: '', set: '' };
+const shared = { e: '', c: '', from: '', set: '' };
 export let state = { path: 'team', ...shared };
 let listener = () => {};
 
 /** Text of a "#/path?..." link. Keeps filters and settings unless `extra` says otherwise. */
 export function link(path, extra = {}) {
-  const params = { e: state.e, c: state.c, set: state.set, ...extra };
+  const params = { e: state.e, c: state.c, from: state.from, set: state.set, ...extra };
   const query = Object.entries(params).filter(([, v]) => v !== '' && v != null)
     .map(([k, v]) => `${k}=${encodeURIComponent(v).replaceAll('%2C', ',').replaceAll('%3A', ':')}`);
   return `#/${path}${query.length ? `?${query.join('&')}` : ''}`;
@@ -74,6 +95,7 @@ function read() {
   const next = { path: path || 'team', ...shared, ...Object.fromEntries(new URLSearchParams(query)) };
   if (!ELEMENTS.some(e => e.toLowerCase() === next.e)) next.e = '';
   if (!Object.hasOwn(CATEGORIES, next.c) && !Object.hasOwn(data.groups, next.c)) next.c = '';
+  if (!Object.hasOwn(VERSIONS, next.from)) next.from = '';
   return next;
 }
 
@@ -129,8 +151,8 @@ export const keyName = key => /^e\d$/.test(key) ? ELEMENTS[key[1]] : CATEGORIES[
 /** The chosen element, if the unit has it: then its number is the one for a team of that element. */
 export const elementFor = unit => unit.e.includes(elementIndex()) ? elementIndex() : -1;
 
-/** Damage dealers that pass the element and category filter. */
+/** Damage dealers that pass the filters. */
 export function dealers() {
   const e = elementIndex();
-  return data.dealers.filter(u => (e < 0 || u.e.includes(e)) && (!state.c || u.c.includes(state.c)));
+  return roster().dealers.filter(u => (e < 0 || u.e.includes(e)) && (!state.c || u.c.includes(state.c)));
 }

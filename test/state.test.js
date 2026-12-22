@@ -35,6 +35,18 @@ test('a shared address restores filters and settings; nonsense is ignored', () =
   assert.equal(go('').path, 'team');
 });
 
+test('the version filter reaches everything that is ranked or recommended', () => {
+  const versions = () => new Set([...store.dealers(), ...['leaders', 'overdrives'].flatMap(k => store.roster()[k].map(x => x.unit)), ...store.roster().amplify].map(u => u.jp));
+  go('#/team');
+  assert.deepEqual(versions(), new Set([undefined, 1]));
+  go('#/team?from=gl');
+  assert.deepEqual(versions(), new Set([undefined]));
+  assert.equal(store.link('damage'), '#/damage?from=gl');
+  go('#/team?from=jp');
+  assert.deepEqual(versions(), new Set([1]));
+  assert.equal(go('#/team?from=toString').from, '');
+});
+
 test('a change reaches the address before a click leaves the page', () => {
   go('#/damage');
   store.set({ q: 'björn & co', e: 'fire' });
@@ -56,7 +68,7 @@ test('units are found by game name and by the short names of the sheet', () => {
 });
 
 test('the leader for every unit is kept, with no condition', () => {
-  assert.ok(store.data.leaders.some(l => l.keys.length === 0 && l.value === 1200));
+  assert.ok(store.roster().leaders.some(l => l.keys.length === 0 && l.value === 1200));
 });
 
 test('calculator units survive the address', () => {

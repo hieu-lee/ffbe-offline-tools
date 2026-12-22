@@ -1,5 +1,5 @@
 // Leader skills by element and category.
-import { CATEGORIES, ELEMENTS, data, elementIndex, keyName, state } from '../store.js';
+import { CATEGORIES, ELEMENTS, elementIndex, keyName, roster, state } from '../store.js';
 import { filters, forWhom, h, line, paged, refreshLinks, title } from '../ui.js';
 
 const GROUPS = [...ELEMENTS.keys()].map(i => `e${i}`).concat(Object.keys(CATEGORIES));
@@ -11,7 +11,7 @@ export default function leaders() {
 
   function update() {
     bar.update();
-    const wanted = [elementIndex() >= 0 && `e${elementIndex()}`, state.c].filter(Boolean), key = wanted.join();
+    const wanted = [elementIndex() >= 0 && `e${elementIndex()}`, state.c].filter(Boolean), key = [state.from, ...wanted].join();
     if (key === drawn) {
       refreshLinks(groups);
       return;
@@ -29,7 +29,7 @@ export default function leaders() {
 
 function block(group, size) {
   // A leader without keys boosts every unit, so it belongs in every group.
-  const found = data.leaders.filter(l => !l.keys.length || l.keys.includes(group)).sort((a, b) => b.value - a.value);
+  const found = roster().leaders.filter(l => !l.keys.length || l.keys.includes(group)).sort((a, b) => b.value - a.value);
   const list = h('ul', { class: 'lines' });
   const page = paged(list, size, l => {
     const also = l.keys.filter(k => k !== group);
@@ -37,5 +37,5 @@ function block(group, size) {
   });
   page.show(found);
   return h('section', { class: 'panel' }, title(keyName(group)),
-    list, page.more);
+    found.length ? list : h('p', { class: 'note' }, 'No leader for this choice.'), page.more);
 }

@@ -10,6 +10,7 @@ export default () => ({
     h('h1', { tabindex: -1 }, 'About the numbers'),
     h('section', { class: 'panel' }, title('What comes from the game'), list([
       'Everything about a unit is read from the data tables of FFBE Offline: names, elements, categories, stats, limit burst, own buffs, leader skills, fields, imperils and overdrives.',
+      'The site covers every Neo Vision unit you can get in FFBE Offline, and older 7-star units whose leader skill raises ATK or MAG, with their values in FFBE Offline. “GL” are the units that were released in the Global version, “JP” all others. A GL unit can have a Neo Vision+ version here that Global never got, such as Richt.',
       'Units are fully raised: highest level and limit burst level, all pots, EX3, EX bonus and all ability enhancements. A Neo Vision unit that also has a Neo Vision+ version is listed as that version.',
       'The number is for the stronger Brave Shift form. Buffs from both forms count, because they stay when the unit shifts.',
     ])),
@@ -24,6 +25,7 @@ export default () => ({
     h('section', { class: 'panel' }, title('Sources and credit'),
       h('p', null, 'The damage formulas are those of the ', h('a', { href: SHEET, rel: 'noreferrer' }, 'community damage spreadsheet'),
         '. They are ported one to one and tested against every result in it. Thank you to its author and to everyone who tested units for it.'),
+      h('p', null, 'Which units Global had comes from the ', h('a', { href: 'https://exvius.fandom.com/wiki/Unit_List', rel: 'noreferrer' }, 'unit list of the Exvius Wiki'), '.'),
       h('p', null, 'This is a non-commercial fan project. It is not made or endorsed by Square Enix or gumi. FINAL FANTASY BRAVE EXVIUS, its art and its names belong to Square Enix, gumi and their partners.'),
       h('p', null, 'The site sets no cookies, tracks nobody and loads nothing from other hosts. ',
         h('a', { href: 'https://github.com/hieu-lee/ffbe-offline-tools', rel: 'noreferrer' }, 'Source code and issue tracker on GitHub'), '.')),
