@@ -64,13 +64,6 @@ test('decoded leader for a category the game does not name', () => {
   assert.ok(unit('Scar').l.some(([keys, value]) => keys === key && value === 750));
 });
 
-test('decoded breaks and weapon imperils', () => {
-  const dancer = unit('Blood Dancer Ellesperis');
-  assert.deepEqual(dancer.br, [89, 90, 89, 89]); // ATK DEF MAG SPR, over both forms
-  assert.deepEqual(unit('Red-Eyed Sage Sol').br, [85, 89, 85, 89]); // the game writes some breaks as positive numbers
-  assert.deepEqual([dancer.w[3], new Set(dancer.w)], [40, new Set([25, 40])]); // katana 40%, every other weapon 25%
-});
-
 test('decoded element of the limit burst', () => {
   const hits = name => unit(name).d.map(form => form.e);
   assert.ok(hits('Pure-Hearted Vivi').some(e => String(e) === '7')); // a Fire unit that deals Dark

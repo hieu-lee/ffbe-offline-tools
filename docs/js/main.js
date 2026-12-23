@@ -1,8 +1,8 @@
 // Router: "#/team", "#/unit/<name>", ... Each page returns { node, update }; update runs whenever the state changes.
-import { data, find, link, load, search, start, state, unitLink } from './store.js';
-import { reveal } from './ui.js';
+import { data, find, keepParty, link, load, search, start, state, unitLink } from './store.js';
+import { fillNames, reveal } from './ui.js';
 
-const PAGES = ['team', 'damage', 'leaders', 'fields', 'calculator', 'about', 'unit'];
+const PAGES = ['team', 'damage', 'leaders', 'support', 'calculator', 'about', 'unit'];
 const SITE = 'FFBE Offline Tools';
 const main = document.querySelector('main');
 const nav = [...document.querySelectorAll('[data-page]')];
@@ -13,17 +13,19 @@ let left = []; // the last pages, each with its place, so that Back finds them a
 let forward = false; // a link was followed; otherwise the visitor went back or forward
 history.scrollRestoration = 'manual';
 
-async function show() {
+async function show(navigated) {
   const name = state.path.split('/')[0], followed = forward;
   forward = false;
+  if (keepParty(navigated, followed, shown)) return; // that changed the state, and so came here again
   if (state.path !== wanted) {
     if (page) left = [...left.filter(x => x.path !== shown), { path: shown, page, y: scrollY, focus: document.activeElement }].slice(-5);
     const first = !page, back = !followed && left.find(x => x.path === state.path);
     const path = wanted = state.path;
     const { default: create } = await import(`./pages/${PAGES.includes(name) ? name : 'team'}.js`);
+    const created = back ? back.page : await create();
     if (path !== wanted) return; // a faster click won
     shown = path;
-    page = back ? back.page : create();
+    page = created;
     page.update?.();
     main.replaceChildren(page.node);
     reveal(main);
@@ -36,10 +38,10 @@ async function show() {
   } else {
     page?.update?.();
   }
-  if (name === 'team') party = { e: state.e, c: state.c, from: state.from, t: state.t };
+  if (name === 'team' || name === 'support' && state.t) party = { e: state.e, c: state.c, from: state.from, t: state.t };
   for (const a of nav) {
-    const same = a.dataset.page === 'team' && party.e === state.e && party.c === state.c && party.from === state.from;
-    a.href = link(a.dataset.page, same ? { t: party.t } : {});
+    const same = party.e === state.e && party.c === state.c && party.from === state.from;
+    a.href = link(a.dataset.page, ['team', 'support'].includes(a.dataset.page) ? { t: same && party.t || '' } : {});
     if (a.dataset.page === name) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   }
@@ -47,13 +49,8 @@ async function show() {
 
 /** Unit search in the header. The suggestions are built the first time someone uses it. */
 lookup.addEventListener('focus', () => {
-  if (lookup.list.children.length || !data) return;
-  lookup.list.append(...data.units.map(u => {
-    const option = document.createElement('option');
-    option.value = u.n;
-    option.label = u.s?.length ? [u.n, ...u.s].join(', ') : ''; // Firefox shows only the label
-    return option;
-  }));
+  if (!data) return;
+  fillNames(lookup.list, data.units);
 });
 addEventListener('click', event => {
   const a = event.target.closest?.('a[href^="#/"]');
@@ -90,4 +87,4 @@ const failed = error => {
   main.textContent = 'This page did not load. Check your connection and reload.';
   throw error;
 };
-load().then(() => start(() => show().catch(failed))).catch(failed);
+load().then(() => start(navigated => show(navigated).catch(failed))).catch(failed);

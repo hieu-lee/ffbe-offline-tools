@@ -10,6 +10,7 @@ from pathlib import Path
 
 import art
 import sheet
+import support
 from game import CATEGORY, GROUP, IS_SHIFT, RARITY, SERIES, UNIT_ID, VISION, Game
 
 ROOT = Path(__file__).parent.parent
@@ -28,7 +29,7 @@ def best_forms(game):
     """[(base form, all forms)] per unit: the Neo Vision+ version where there is one, else Neo Vision, else 7 stars."""
     groups = defaultdict(list)
     for u in game.units.values():
-        if u[RARITY] == '7' and not u[UNIT_ID].startswith('7000') and u[GROUP] not in NOT_OBTAINABLE:  # 7000...: story guests
+        if u[RARITY] == '7' and u[UNIT_ID][:4] not in ('7000', '8000') and u[GROUP] not in NOT_OBTAINABLE:  # guests of the story
             groups[u[GROUP] if u[GROUP] != '0' else u[UNIT_ID]].append(u)
     best = {}
     for forms in groups.values():
@@ -44,7 +45,7 @@ def highest(lists):
 
 
 def describe(game, base, forms):
-    """Site data of one unit, or None when it is not Neo Vision and supports nobody."""
+    """Site data of one unit."""
     keys = game.categories(base[CATEGORY].split(','))
     vision = int(base[VISION] or 0)
     out = {'id': base[UNIT_ID], 'n': game.names[base[UNIT_ID]], 'v': vision,
@@ -65,31 +66,52 @@ def describe(game, base, forms):
             leader[key] = max(leader.get(key, 0), value)
     fields = [game.field_effects(f) for f in forms]
     physical, magic = (highest([f[kind] for f in fields]) for kind in ('10', '11'))
-    resist, breaks, weapons = zip(*map(game.debuffs, forms))
     overdrive = {}
     for form in forms:
         for g, kind, value, alone in game.overdrive(form):
             overdrive[g, kind, alone] = max(overdrive.get((g, kind, alone), 0), value)
-    support = {
+    gives = {
         'l': [[k, v] for k, v in leader.items()],
         'fa': highest([physical, magic]),
         'fi': highest([f['imperil'] for f in fields]),
-        'fs': [max(f['stats'] for f in fields), max(f['lb'] for f in fields)],
-        'r': highest(resist),
-        'br': highest(breaks),
-        'w': highest(weapons),
         'o': [[g, kind, v, int(alone)] for (g, kind, alone), v in overdrive.items()],
     }
-    for k, v in support.items():
+    for k, v in gives.items():
         if any(v):
             out[k] = [int(x) if isinstance(x, float) else x for x in v]
     if any(physical) != any(magic):
         out['fo'] = 'physical' if any(physical) else 'magic'  # the amplify field helps only this kind of damage
-    return out if vision or support['l'] else None
+    return out
+
+
+def support_data(game, entries_of_unit):
+    """docs/support.json, which only the pages that need it load. Texts that repeat are numbers into `texts`."""
+    texts, units = {}, {}
+
+    def text(s):
+        return texts.setdefault(s, len(texts))
+
+    for uid, (forms, found) in entries_of_unit.items():
+        entries = []
+        for kind, who, values, turns, up, use, source, name, form, needs, notes, top in found:
+            same = {v for v in values if v}
+            if len(values) > 4 and len(same) == 1:  # one value for some of the elements or weapons: [bits, value]
+                values = [sum(1 << i for i, v in enumerate(values) if v), same.pop()]
+            e = [support.KINDS.index(kind), who, values, turns, up, use, text(source), text(name), form, [*map(text, needs)], [*map(text, notes)], top]
+            while e[-1] in (0, []):
+                e.pop()
+            entries.append(e)
+        shift = next((game.shifts[f[support.SHIFT]] for f in forms if f[IS_SHIFT] == '1' and f[support.SHIFT] in game.shifts), None)
+        units[uid] = [shift and [shift[0], *shift[1][:3]], entries]
+    return {'kinds': support.KINDS, 'texts': list(texts), 'units': units}
 
 
 def rename(units):
-    """Tell namesakes apart by element."""
+    """Tell namesakes apart: older units by their rarity, others by element."""
+    count = Counter(u['n'] for u in units)
+    for u in units:
+        if count[u['n']] > 1 and not u['v']:
+            u['n'] += ' (7★)'
     count = Counter(u['n'] for u in units)
     for u in units:
         if count[u['n']] > 1:
@@ -103,15 +125,16 @@ def rename(units):
 
 def main(tables, packs, xlsx):
     game = Game(tables)
-    units, forms_of = [], {}
+    units, forms_of, entries_of_unit = [], {}, {}
     had_global = set(json.loads((ROOT / 'tools/global_units.json').read_text()))
     for base, forms in best_forms(game):
-        u = describe(game, base, forms)
-        if u:
+        u, found = describe(game, base, forms), support.support(game, forms)
+        if u['v'] or u.get('l') or found:  # the others do nothing the site is about
             if base[UNIT_ID][:7] not in had_global:  # an id is a unit (7 digits), then its form and rarity
                 u['jp'] = 1
             units.append(u)
             forms_of[base[SERIES]] = u
+            entries_of_unit[u['id']] = forms, found
     rename(units)
     for uid, names in json.loads((ROOT / 'tools/sheet_names.json').read_text()).items():
         form = game.units[uid]
@@ -126,6 +149,7 @@ def main(tables, packs, xlsx):
     used = {k for u in units for k in u['c']}
     groups = {k: re.sub(r' \(JP\)$', '', game.group_names[k[1:]]) for k in sorted(used) if k[1:] in game.group_names}
     dump({'values': DAMAGE, 'units': units, 'groups': groups}, ROOT / 'docs/data.json')
+    dump(support_data(game, entries_of_unit), ROOT / 'docs/support.json')
     dump(sheet.expected(xlsx), ROOT / 'test/expected.json')
     print(len(units), 'units,', sum('d' in u for u in units), 'with a damage number')
 

@@ -26,7 +26,7 @@ CATEGORY_IDS = {
 }
 
 # Passive and active effects that only start another skill: type -> index of that skill's id (1-based).
-PASSIVE_LINKS = {'56': (1,), '35': (1,), '103': (1,), '66': (1,)}
+PASSIVE_LINKS = {'56': (1,), '35': (1,), '103': (1,), '66': (1,), '10007': (1,)}
 ACTIVE_LINKS = {'130': (1,), '157': (1,), '132': (1,), '99': (4, 6), '100': (2,), '1006': (2,), '98': (2,), '168': (5,), '97': (3,)}
 
 
@@ -89,6 +89,12 @@ class Game:
         self.group_names = self.texts('UNIT_SUB_CATEGORY_NAME')
         self.group_names['30011014'] = 'Fullmetal Alchemist'  # in use, but the game has no name for it
         self.burst_names = self.texts('LIMIT_BURST_NAME')
+        self.esper_names = self.texts('BEAST_NAME')
+        self.burst_owners = {u[BURST]: self.names[uid] for uid, u in self.units.items() if uid in self.names}
+        self.skill_names = {**self.texts('ABILITY_NAME'), **self.texts('MAGIC_NAME')}
+        # Brave Shift: turns until it is ready, turns it lasts, turns of cooldown. A "super" form only lasts for its limit burst.
+        self.shifts = {r['rZhG3M4b']: ({'0': 'shift', '3': 'super'}.get(r['4fbM3gWc'], ''), [int(x) for x in r['f7yISEz8'].split(':') if x])
+                       for r in self.rows('NV_SHIFT')}
 
     def rows(self, table):
         with open(self.folder / f'mst_decoded/F_{table}_MST.ndjson') as f:
@@ -131,22 +137,24 @@ class Game:
             out[i] = s
         return [s for s in dict.fromkeys(out) if s and s != '0']
 
-    def effects(self, skill, seen, needs=''):
-        """All effects of a skill and of the skills it starts or unlocks."""
+    def effects(self, skill, seen, needs='', burst=False):
+        """All effects of a skill and of the skills it starts or unlocks. `burst`: it is a limit burst, even if an ability has the same id."""
         if skill in seen:
             return
         seen.add(skill)
-        row = self.abilities.get(skill) or self.bursts.get(skill) or self.magic.get(skill)
+        row = burst and self.bursts.get(skill) or self.abilities.get(skill) or self.bursts.get(skill) or self.magic.get(skill)
         if not row:
             return
         needs = needs or row.get(NEEDS, '')
-        burst = skill not in self.abilities and skill in self.bursts
+        burst = row is self.bursts.get(skill)
         params = (self.burst_params[skill] if burst else row[PARAMS]).split('@')
         scopes = (row.get(SCOPE) or '').split('@')
         passive = row.get(PASSIVE) == '1'
         for i, kind in enumerate(row[TYPES].split('@')):
             e = Effect(kind, (params[i] if i < len(params) else '').split(','), scopes[min(i, len(scopes) - 1)], passive, needs)
             yield e
+            if passive and kind == '10007' and not (e[3] and e[2] < 100):
+                continue  # unlocked by a morale the unit does not start with
             for index in (PASSIVE_LINKS if passive else ACTIVE_LINKS).get(kind, ()):
                 for linked in e.text(index).split('&'):
                     if linked not in ('0', '-1', ''):
@@ -162,7 +170,7 @@ class Game:
 
         for skill in self.skills(unit):
             out += filter(usable, self.effects(skill, seen))
-        return out + list(filter(usable, self.effects(self.burst_of(unit, out), seen)))
+        return out + list(filter(usable, self.effects(self.burst_of(unit, out), seen, burst=True)))
 
     @staticmethod
     def burst_of(unit, kit):
@@ -306,8 +314,8 @@ class Game:
         return out
 
     def field_effects(self, unit):
-        """Best physical and magic amplify, imperil, stat and limit burst fields the unit can set up."""
-        out = {'10': [0] * 8, '11': [0] * 8, 'imperil': [0] * 8, 'stats': 0, 'lb': 0}  # 10 physical, 11 magic amplify
+        """Best physical and magic amplify and imperil fields the unit can set up."""
+        out = {'10': [0] * 8, '11': [0] * 8, 'imperil': [0] * 8}  # 10 physical, 11 magic amplify
         for e in self.kit(unit):
             # A skill sets the field, or evoking an esper does (passive 97).
             source = e.text(1) if e.kind == '160' and not e.passive else e.text(3) if e.kind == '97' and e.passive else ''
@@ -320,27 +328,7 @@ class Game:
                     out[kind] = [max(a, b) for a, b in zip(out[kind], values)]
                 elif kind == '2' and len(values) == 8:
                     out['imperil'] = [max(a, -b) for a, b in zip(out['imperil'], values)]
-                elif kind == '1' and len(values) >= 4:
-                    out['stats'] = max(out['stats'], values[0], values[2])
-                elif kind == '9':
-                    out['lb'] = max(out['lb'], values[0])
         return out
-
-    def debuffs(self, unit):
-        """The most the unit can put on an enemy with skills and limit bursts: elemental imperil (8 elements),
-        breaks (ATK DEF MAG SPR) and weapon imperil (16 weapon types)."""
-        resist, breaks, weapons = [0] * 8, [0] * 4, [0] * 16
-        for e in self.kit(unit):
-            if e.passive or not e.on_enemy:
-                continue
-            if e.kind == '33':
-                resist = [max(a, -e[i + 1]) for i, a in enumerate(resist)]
-            elif e.kind == '24':
-                breaks = [max(a, abs(e[i + 1])) for i, a in enumerate(breaks)]  # written with either sign
-            elif e.kind == '163':
-                for weapon in e.text(1).split('&'):
-                    weapons[int(weapon) - 1] = max(weapons[int(weapon) - 1], e[3])
-        return resist, breaks, weapons
 
     def overdrive(self, unit):
         """[(group key, effect, value, only for itself?)] at EX1, where overdrives reach their full strength."""

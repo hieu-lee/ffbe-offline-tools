@@ -1,8 +1,8 @@
 // Damage calculator: up to six attacks side by side against one enemy.
 // The address keeps only what differs from the ranking: "u=810000427!lb=900~custom!name=Rain".
 import { TYPES, calculatorInputs, capped, damage, short, strongest } from '../calc.js';
-import { data, dealers, elementFor, elementIndex, find, set, setup, state, unitLink } from '../store.js';
-import { h, icon, title } from '../ui.js';
+import { data, dealers, elementFor, elementIndex, set, setup, state, unitLink } from '../store.js';
+import { h, icon, title, unitInput } from '../ui.js';
 
 const MAX = 6;
 const ENEMY = { def: 3300000, spr: 3300000 };
@@ -65,8 +65,7 @@ export default function calculator() {
   const cards = h('div', { class: 'attacks' });
   const total = h('p', { class: 'total', 'aria-live': 'polite' });
   const chart = h('ul', { class: 'bars' });
-  const add = h('input', { type: 'text', list: 'dealers', placeholder: 'Type a unit name', onchange: pick, onfocus: fillNames, oninput: () => add.setCustomValidity('') });
-  const names = h('datalist', { id: 'dealers' });
+  const { input: add, list: names } = unitInput('dealers', data.dealers, unit => append(unit.id), 'No single damage dealer fits this name. Pick one from the list.');
   const full = h('p', { class: 'note', role: 'status' }, `${MAX} attacks are the most. Remove one to add another.`);
   const custom = h('button', { type: 'button', class: 'button', onclick: () => append('custom') }, 'Add an empty unit');
   const enemy = Object.entries({ def: 'Enemy DEF', spr: 'Enemy SPR' }).map(([k, label]) => {
@@ -74,23 +73,6 @@ export default function calculator() {
     return { k, input, label: h('label', null, label, input) };
   });
   let units = [], written = null;
-
-  function fillNames() {
-    if (names.children.length) return;
-    names.append(...data.dealers.map(u => h('option', { value: u.n })));
-  }
-
-  function pick() {
-    if (!add.value.trim()) return;
-    const unit = find(data.dealers, add.value);
-    if (!unit) {
-      add.setCustomValidity('No single damage dealer fits this name. Pick one from the list.');
-      add.reportValidity();
-      return;
-    }
-    add.value = '';
-    append(unit.id);
-  }
 
   function append(id) {
     if (units.length >= MAX) return;

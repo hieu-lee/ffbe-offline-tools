@@ -1,6 +1,7 @@
 // Small DOM helpers and the pieces that several pages share.
 import { SETUP } from './calc.js';
-import { CATEGORIES, ELEMENTS, VERSIONS, data, keyName, link, set, setup, state, unitLink } from './store.js';
+import { KINDS, amount, chips, sourceText, spread, targetText, uptimeText, valueOf } from './support.js';
+import { CATEGORIES, ELEMENTS, VERSIONS, data, find, keyName, link, set, setup, state, unitLink } from './store.js';
 
 /** h('a', { class: 'x', href: '#', onclick: f, style: { '--w': '50%' } }, 'text', node) */
 export function h(tag, props, ...children) {
@@ -25,10 +26,23 @@ export const elementIcons = unit => unit.e.length > 0 && h('span', {
   class: 'els', role: 'img', 'aria-label': unit.e.map(e => ELEMENTS[e]).join(', '),
 }, unit.e.map(e => h('i', { style: { '--i': e } })));
 
+const FX = [...Object.keys(KINDS), 'DEF', 'MAG', 'SPR']; // the icons in effects.webp; ATK shares that of the stat buff
+export const fx = name => h('i', { class: 'fx', style: { '--i': Math.max(0, FX.indexOf(name)) } });
+
+/** One effect of a unit: value, how long and how often, where it comes from, what it needs. `i` picks an element, stat or weapon. */
+export function effect(x, i = -1) {
+  const what = [i < 0 && KINDS[x.kind].by && spread(x.kind, x.values, true), targetText(x)].filter(Boolean).join(', ');
+  return h('div', { class: 'effect' },
+    h('p', { class: 'much' }, h('b', null, amount(x.kind, valueOf(x, i))), ' ', h('span', null, what)),
+    h('p', { class: `up up${x.up}` }, h('i'), uptimeText(x)),
+    h('p', { class: 'from' }, sourceText(x)),
+    h('p', { class: 'needs' }, chips(x).map(([text, title]) => h('span', { title }, text))));
+}
+
 export const mainCategories = unit => unit.c.filter(c => CATEGORIES[c]);
 
 /** "NV+", "JP": what a unit is, in short. */
-export const marks = unit => [['', 'NV', 'NV+'][unit.v], unit.jp && 'JP'].filter(Boolean);
+export const marks = unit => [['7★', 'NV', 'NV+'][unit.v], unit.jp && 'JP'].filter(Boolean);
 
 export const title = text => h('h2', { class: 'bar' }, h('span', null, text));
 
@@ -47,22 +61,23 @@ export function choice(label, options, on, pick, { keep = false, className = 'ch
   return node;
 }
 
-/** On phones the row of categories scrolls sideways: bring the chosen one into view. */
+/** On phones some rows of buttons scroll sideways: bring the chosen ones into view. */
 export function reveal(node) {
-  const chosen = node.querySelector('.filters .chips [aria-pressed=true]');
-  if (chosen) chosen.parentNode.scrollLeft = chosen.offsetLeft - 60;
+  for (const chosen of node.querySelectorAll('.chips [aria-pressed=true]')) chosen.parentNode.scrollLeft = chosen.offsetLeft - 60;
 }
 
-/** Version, element and category filters, shared by the team, damage, leader and overdrive pages. */
-export function filters() {
-  const versions = choice('Version', VERSIONS, () => state.from, from => set({ from, t: '' }), { keep: true, className: 'versions' });
+/** Version, element and category filters, shared by the team, damage, leader and support pages.
+ *  A new choice asks for a new party (`t`), except where `keepParty` says that units are looked up for the present one. */
+export function filters(keepParty = false) {
+  const pick = change => set(keepParty ? change : { ...change, t: '' });
+  const versions = choice('Version', VERSIONS, () => state.from, from => pick({ from }), { keep: true, className: 'versions' });
   const elements = choice('Element', Object.fromEntries(ELEMENTS.map((name, i) => [
     name.toLowerCase(), { title: name, text: h('i', { style: { '--i': i } }) },
-  ])), () => state.e, e => set({ e, t: '' }), { className: 'elements' });
+  ])), () => state.e, e => pick({ e }), { className: 'elements' });
   const groups = choice('Category', Object.fromEntries(
     Object.entries(CATEGORIES).map(([k, [short, full]]) => [k, { text: short, title: full }]),
-  ), () => state.c, c => set({ c, t: '' }));
-  const others = h('select', { 'aria-label': 'Role, game or other group', onchange: () => set({ c: others.value, t: '' }) },
+  ), () => state.c, c => pick({ c }));
+  const others = h('select', { 'aria-label': 'Role, game or other group', onchange: () => pick({ c: others.value }) },
     h('option', { value: '' }, 'Role, game or other group'),
     Object.entries(data.groups).map(([value, name]) => h('option', { value }, name)));
   const node = h('div', { class: 'filters' }, versions, elements, groups, others);
@@ -111,6 +126,33 @@ export function settings() {
   };
   node.update();
   return node;
+}
+
+export function fillNames(list, units) {
+  if (list.children.length) return;
+  list.append(...units.map(u => h('option', { value: u.n, label: u.s?.length ? [u.n, ...u.s].join(', ') : '' }))); // Firefox shows only the label
+}
+
+/** An input that finds one of `units` by name and gives it to `pick`. */
+export function unitInput(id, units, pick, none) {
+  const list = h('datalist', { id });
+  const input = h('input', {
+    type: 'text', list: id, placeholder: 'Type a unit name', autocomplete: 'off',
+    onfocus: () => fillNames(list, units),
+    oninput: () => input.setCustomValidity(''),
+    onchange: () => {
+      if (!input.value.trim()) return;
+      const unit = find(units, input.value);
+      if (!unit) {
+        input.setCustomValidity(none);
+        input.reportValidity();
+        return;
+      }
+      input.value = '';
+      pick(unit);
+    },
+  });
+  return { input, list };
 }
 
 /** A line in a list: icon, name, what it is for, value. */

@@ -56,7 +56,7 @@ export const SETUP = {
     ['buff', 'Stat buff', '%', 600],
     ['statOverdrive', 'Stat overdrive', '%', 300],
     ['amplify', 'Elemental amplify', '%', 200],
-    ['field', 'Amplify field', '%', 100],
+    ['field', 'Element field', '%', 100],
     ['lb', 'Limit burst buff', '%', 300],
     ['lbField', 'Limit burst field', '%', 200],
     ['killer', 'Killer buff', '%', 250],

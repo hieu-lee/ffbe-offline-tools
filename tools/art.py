@@ -69,6 +69,12 @@ def export(paths, unit_ids, out: Path):
     save(packs.image('image/ui/unit/attribute_icon_40.png'), ui / 'elements.webp', lossless=False, quality=90)
     keys = [packs.frame('sort/sort', f'sort_btn_att{i}_{on}') for on in (1, 2) for i in range(1, 9)]
     save(strip(keys, 8), ui / 'element-keys.webp', lossless=False, quality=80)
+    # The buff icons of a battle, in the order of KINDS in docs/js/support.js: (sheet, row, column).
+    states = [('up', 0, 0), ('up', 7, 6), ('sg_up', 0, 6), ('up', 1, 6), ('up', 2, 3), ('up', 0, 5), ('sg_up', 3, 6), ('up', 2, 4), ('up', 2, 6),
+              ('up', 2, 7), ('up', 2, 1), ('up', 2, 2), ('up', 5, 5), ('up', 2, 0), ('down', 0, 1), ('down', 0, 4), ('sg_down', 2, 0), ('sg_down', 1, 0),
+              ('up', 0, 1), ('up', 0, 2), ('up', 0, 3)]
+    sheets = {k: packs.image(f"image/battle/{'sg_' if 'sg' in k else ''}state_icon_{k.split('_')[-1]}.png") for k in ('up', 'sg_up', 'down', 'sg_down')}
+    save(strip([sheets[k].crop((x * 32, y * 34, x * 32 + 32, y * 34 + 34)) for k, y, x in states], len(states)), ui / 'effects.webp')
     save(packs.image('font/battle_damage_physics.png').crop((0, 0, 420, 54)), ui / 'digits.webp')
     # The icons carry a label at the bottom; cut each one off just above it.
     nav = [('unit_on', 64), ('home_on', 64), ('ranking2', 50), ('gacha_on', 64), ('reward2', 50)]

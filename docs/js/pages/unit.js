@@ -2,7 +2,8 @@
 import { fieldsFor, leadersFor, overdrivesFor } from '../advice.js';
 import { STATS, burst, deals, effective, factors, gains, own, short, strongest } from '../calc.js';
 import { ELEMENTS, VERSIONS, data, elementFor, keyName, link, roster, setup, state } from '../store.js';
-import { amplifyLimit, drawDigits, elementIcons, forAnyOf, forWhom, h, line, mainCategories, marks, refreshLinks, settings, sprite, title } from '../ui.js';
+import { KINDS, ROLES, loadSupport, spread, supportOf } from '../support.js';
+import { amplifyLimit, drawDigits, effect, elementIcons, forAnyOf, forWhom, fx, h, line, mainCategories, marks, refreshLinks, settings, sprite, title } from '../ui.js';
 
 export default function unitPage() {
   const slug = state.path.split('/')[1];
@@ -47,6 +48,7 @@ export default function unitPage() {
     refreshLinks(together);
   }
 
+  const gives = h('div', { class: 'gives' });
   const scale = Math.max(1, Math.min(3, Math.floor(370 / unit.z[0]), Math.floor(300 / unit.z[1])));
   const node = h('article', null,
     h('div', { class: 'portrait' },
@@ -56,8 +58,11 @@ export default function unitPage() {
         unit.s?.length > 0 && h('p', { class: 'note' }, `Also known as ${unit.s.join(', ')}`),
         unit.d ? [number, caption, tags, h('p', { class: 'actions' }, compare, team)]
           : [tags, h('p', null, unit.v ? 'No damage number: its limit burst deals no damage, or a kind of damage the formula does not cover.'
-            : 'Listed for its leader skill.')])),
-    panel, h('div', { class: 'columns' }, left, right));
+            : 'An older 7-star unit. Only Neo Vision units have a damage number.')])),
+    panel, h('div', { class: 'columns' }, left, right), gives);
+  loadSupport().then(() => gives.append(h('h2', { class: 'bar' }, h('span', null, 'What it does for a team')),
+    h('div', { class: 'columns three' }, ROLES.map(role => roleOf(unit, role)))),
+    () => gives.append(h('p', { class: 'note' }, 'What it does for a team did not load. Reload the page to try again.')));
   return { node, update };
 }
 
@@ -107,30 +112,27 @@ function raise(row, party) {
 
 function partners(unit, form) {
   const others = list => list.filter(x => (x.unit ?? x) !== unit);
-  const draw = kind => x => line(x.unit, `${kind}${x.kind ? `, ${x.kind.toLowerCase()},` : ''} for ${forAnyOf(x.anyOf)}${kind === 'Amplify field' && x.unit.fo ? `, ${amplifyLimit(x.unit)}` : ''}`, `${x.value}%`);
+  const draw = kind => x => line(x.unit, `${kind}${x.kind ? `, ${x.kind.toLowerCase()},` : ''} for ${forAnyOf(x.anyOf)}${kind === 'Element field' && x.unit.fo ? `, ${amplifyLimit(x.unit)}` : ''}`, `${x.value}%`);
   return h('section', { class: 'panel' }, title('Goes well with'),
     state.from && h('p', { class: 'note' }, `Only ${VERSIONS[state.from].text} units, as chosen in the filters.`), h('ul', { class: 'lines' },
     leadersFor([unit], others(roster().leaders), -1).slice(0, 3).map(draw('Leader')),
-    fieldsFor([{ unit, form }], others(roster().amplify), 'fa', -1).slice(0, 3).map(draw('Amplify field')),
-    fieldsFor([{ unit, form }], others(roster().imperil), 'fi', -1).slice(0, 2).map(draw('Enemy imperil field')),
+    fieldsFor([{ unit, form }], others(roster().amplify), 'fa', -1).slice(0, 3).map(draw('Element field')),
+    fieldsFor([{ unit, form }], others(roster().imperil), 'fi', -1).slice(0, 2).map(draw('Imperil field')),
     overdrivesFor([unit], others(roster().overdrives), -1, 1).map(draw('Overdrive'))));
 }
 
-const WEAPONS = ['Dagger', 'Sword', 'Great sword', 'Katana', 'Staff', 'Rod', 'Bow', 'Axe', 'Hammer', 'Spear', 'Instrument', 'Whip',
-  'Throwing weapon', 'Gun', 'Mace', 'Fist'];
-
-/** [90, 80, 80, 80] with four names reads "ATK 90%; DEF, MAG, SPR 80%"; a long rest is only "all others". */
-function grouped(list, names, what) {
-  const values = [...new Set(list)].filter(Boolean).sort((a, b) => b - a);
-  return values.map((value, i) => {
-    const group = names.filter((_, k) => list[k] === value), rest = i > 0 && i === values.length - 1 && !list.includes(0);
-    return `${group.length === names.length ? `All ${what}` : rest && group.length > 3 ? 'all others' : group.join(', ')} ${value}%`;
-  }).join('; ');
+/** Everything the unit gives in one role; what only helps itself is folded away. */
+function roleOf(unit, role) {
+  const kinds = Object.keys(KINDS).filter(k => KINDS[k].role === role);
+  const list = effects => kinds.map(kind => [kind, effects.filter(x => x.kind === kind)]).filter(([, own]) => own.length)
+    .map(([kind, own]) => [h('h3', null, fx(kind), KINDS[kind].text), own.map(x => effect(x))]);
+  const all = supportOf(unit).filter(x => kinds.includes(x.kind)), self = all.filter(x => x.who === 's');
+  return h('section', { class: 'panel' }, title(role), list(all.filter(x => x.who !== 's')),
+    all.length === self.length && h('p', { class: 'note' }, all.length ? 'Nothing for others.' : 'Nothing.'),
+    self.length > 0 && h('details', null, h('summary', null, `${self.length} only for itself`), list(self)));
 }
 
-const perElement = list => grouped(list, ELEMENTS, 'elements');
-
-/** The unit's own buffs and everything it does for others. */
+/** Its base values, leader skill and overdrive. */
 function brings(unit, form) {
   const mine = form && own(form);
   const items = [
@@ -138,15 +140,8 @@ function brings(unit, form) {
     form && ['Deals', dealt(form)],
     ...(unit.l ?? []).map(([keys, value]) => ['Leader', `${value}% for ${forWhom(keys ? keys.split('&') : [])}`]),
     ...(unit.o ?? []).map(([key, kind, value, alone]) => [`Overdrive, ${forWhom([key])}`, `${kind} ${value}%${alone ? ', only for itself' : ''}`]),
-    unit.fa && ['Amplify field', [perElement(unit.fa), amplifyLimit(unit)].filter(Boolean).join(', ')],
-    unit.fi && ['Enemy imperil field', perElement(unit.fi)],
-    unit.fs?.[0] > 0 && ['Stat field', `${unit.fs[0]}%`],
-    unit.fs?.[1] > 0 && ['Limit burst field', `${unit.fs[1]}%`],
-    form?.a.some(Boolean) && ['Own amplify', perElement(form.a)],
-    unit.br && ['Breaks', grouped(unit.br, STATS, 'stats')],
-    unit.r && ['Lowers resistance', perElement(unit.r)],
-    unit.w && ['Weapon imperil', grouped(unit.w, WEAPONS, 'weapons')],
+    form?.a.some(Boolean) && ['Own amplify', spread('amp', form.a)],
   ].filter(Boolean);
-  return h('section', { class: 'panel' }, title('What it brings'),
+  return h('section', { class: 'panel', hidden: !items.length }, title('Leader, overdrive and stats'),
     h('dl', null, items.map(([k, v]) => [h('dt', null, k), h('dd', null, v)])));
 }

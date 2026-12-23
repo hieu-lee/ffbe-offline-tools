@@ -58,7 +58,7 @@ function lists(units) {
     dealers: units.filter(u => u.d),
     leaders: units.flatMap(unit => (unit.l ?? []).map(([keys, value]) => ({ unit, keys: keys ? keys.split('&') : [], value }))),
     overdrives: units.flatMap(unit => (unit.o ?? []).filter(o => !o[3]).map(([key, kind, value]) => ({ unit, keys: [key], kind, value }))),
-    amplify: units.filter(u => u.fa), imperil: units.filter(u => u.fi), resist: units.filter(u => u.r),
+    amplify: units.filter(u => u.fa), imperil: units.filter(u => u.fi),
   };
 }
 
@@ -90,27 +90,35 @@ export function link(path, extra = {}) {
   return `#/${path}${query.length ? `?${query.join('&')}` : ''}`;
 }
 
+const OLD_TABS = { imperil: 'ifield', resist: 'imperil', overdrives: 'overdrive', stats: 'statfield' };
+
 function read() {
   const [path, query] = location.hash.replace(/^#\/?/, '').split('?');
   const next = { path: path || 'team', ...shared, ...Object.fromEntries(new URLSearchParams(query)) };
+  if (next.path === 'fields') { // the page that Support took the place of
+    next.path = 'support';
+    next.k = OLD_TABS[next.tab] ?? 'field';
+    delete next.tab;
+  }
   if (!ELEMENTS.some(e => e.toLowerCase() === next.e)) next.e = '';
   if (!Object.hasOwn(CATEGORIES, next.c) && !Object.hasOwn(data.groups, next.c)) next.c = '';
   if (!Object.hasOwn(VERSIONS, next.from)) next.from = '';
   return next;
 }
 
+/** `onChange` gets true when the visitor went to another address, by a link or through the history. */
 export function start(onChange) {
   listener = onChange;
   addEventListener('hashchange', () => {
     state = read();
-    listener();
+    listener(true);
   });
   // Write a pending change into the page's own history entry before a click leaves it, so that Back finds it.
   addEventListener('click', event => {
     if (saving && event.target.closest?.('a')) save();
   }, true);
   state = read();
-  listener();
+  listener(true);
 }
 
 let saving = 0;
@@ -127,7 +135,35 @@ function save() {
   clearTimeout(saving);
   saving = 0;
   const { path, ...rest } = state;
-  history.replaceState(null, '', link(path, rest));
+  history.replaceState(history.state, '', link(path, rest)); // the state is that of keepParty
+}
+
+// ---------- the party ----------
+
+const parties = new Map(); // id: { units, filters } of a party as it is now
+let current; // the id of the party on screen
+
+/** Every step of the history on Team or Support remembers the id of its party, so going back or forward shows that party as it is now, not
+ *  as it was at that step. `shown`: the page the visitor comes from. True when the step was behind and the state has changed. */
+export function keepParty(navigated, followed, shown) {
+  const units = state.t ?? '', filters = [state.e, state.c, state.from].join();
+  if (state.path !== 'team' && !(state.path === 'support' && units)) return false;
+  let id = navigated && followed ? current : history.state?.party;
+  const party = parties.get(id);
+  if (navigated && !followed) { // through the history, or the first page
+    if (party && party.units !== units) {
+      set({ t: party.units });
+      return true;
+    }
+  } else if (party) {
+    // The team page suggests a party until the visitor chooses one ('' until then); a link from there can take the suggested one along.
+    const same = units ? !followed || units === party.units || !party.units && shown === 'team' : !party.units && filters === party.filters;
+    if (!same) id = undefined;
+  }
+  id ??= `${Date.now()}-${Math.random()}`;
+  parties.set(current = id, { units, filters });
+  if (history.state?.party !== id) history.replaceState({ party: id }, '', location.hash);
+  return false;
 }
 
 // ---------- lookups ----------
