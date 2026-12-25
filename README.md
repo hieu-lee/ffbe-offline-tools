@@ -6,7 +6,7 @@ A static site for everyone who plays Final Fantasy Brave Exvius as FFBE Offline:
 - **Damage**: ranking of all Neo Vision units by Max Burst, recalculated live when you change party support, gear or enemy.
 - **Unit pages**: where a number comes from, what would raise it, what the unit brings.
 - **Leaders**: lookup by element and category.
-- **Support**: who gives which buff, protection or break, how high, for whom, how long and how often. It finds units that have several of them at once, too. The team page uses it to show what a party covers and what it still misses.
+- **Support**: who gives which buff (killers by monster race included), protection or break, how high, for whom, how long and how often. It finds units that have several of them at once, too. The team page uses it to show what a party covers and what it still misses.
 - **Calculator**: up to six attacks side by side.
 
 Every list can be narrowed down to units of the old Global version (GL) or those only the Japanese version had (JP). The address of every page can be shared.

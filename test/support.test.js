@@ -135,7 +135,7 @@ test('every unit counts, whatever its role: healers, attackers and 7-star units 
 
 test('units that have several effects at once', () => {
   const others = support.readOthers('amp:light,break:def:all');
-  assert.deepEqual(others, [{ kind: 'amp', part: 'light', to: '' }, { kind: 'break', part: 'def', to: 'all' }]);
+  assert.deepEqual(others, [{ kind: 'amp', part: 'light', to: '', damage: '' }, { kind: 'break', part: 'def', to: 'all', damage: '' }]);
   assert.equal(support.writeOthers(others), 'amp:light,break:def:all');
   assert.equal(support.writeOthers(support.readOthers('nonsense,overdrive,general:light:foe,weapon:great sword,,toString')), 'general,weapon:great sword');
   const units = store.data.units, mitigation = { kind: 'general', to: 'at' }, amplify = { kind: 'amp', i: LIGHT, to: 'at' };
@@ -161,6 +161,38 @@ test('ranking: target, element, uptime and version', () => {
   assert.deepEqual(values, values.toSorted((a, b) => b - a));
 });
 
+test('killer buffs: race, target, physical and magic damage', () => {
+  const killers = name => gives(name, 'killer'), race = name => support.RACES.indexOf(name);
+  const texts = x => support.chips(x).map(([text]) => text);
+  const told = x => [support.valueOf(x), support.spread('killer', x.values, true), support.targetText(x), support.uptimeText(x)];
+  // Esther's charges are named after the race
+  for (const [name, of] of [['Human', 'Human'], ['Undead', 'Reaper'], ['Fairy', 'Fairy'], ['Demon', 'Demon']]) {
+    const [team, own] = killers('Blade Breaker Esther').filter(x => x.name === `Electron Charge - ${name}`);
+    assert.deepEqual([told(team), told(own)], [[200, of, 'all allies', '5 turns, can always be up'], [250, of, 'itself', '5 turns, can always be up']]);
+    assert.ok(texts(team).includes('physical and magic'));
+  }
+  // one ally, only magic
+  const [bullet] = killers('Physalis -Neo Vision-');
+  assert.deepEqual(told(bullet), [150, 'Demon, Fairy', 'one other ally', '4 turns, 2 times per battle']);
+  assert.deepEqual(texts(bullet), ['Base form', 'only magic damage', 'level 110']);
+  // only physical; every race: once as race 0 in the tables, once as two effects of six races
+  const legends = killers('Wild Rose Firion').find(x => x.name === 'Defeating Legends');
+  assert.deepEqual([told(legends), texts(legends)], [[100, 'Beast, Demon, Dragon', 'all allies', '5 turns, can always be up'], ['only physical damage']]);
+  assert.equal(support.spread('killer', killers('Noble Dragoon Kain').find(x => x.name === 'Dragoon Soul').values), 'All races 200%');
+  assert.equal(support.spread('killer', killers('Ruin Explorer Nora').find(x => x.src === 'attack').values), 'All races 100%');
+
+  const units = ['Wild Rose Firion', 'Blade Breaker Esther', 'Physalis -Neo Vision-'].map(unit);
+  const found = (damage, to = 'at') => support.ranking(units, { kind: 'killer', i: race('Demon'), to, damage }).map(x => x.unit.n);
+  assert.deepEqual([found(''), found('physical'), found('magic')],
+    [['Blade Breaker Esther', 'Wild Rose Firion'], ['Blade Breaker Esther', 'Wild Rose Firion'], ['Blade Breaker Esther']]);
+  assert.deepEqual([found('magic', 'oxr'), found('physical', 'oxr')], [['Physalis -Neo Vision-'], []]);
+  // passive killers of a unit are no buffs
+  assert.ok(unit('Dark Fina') && !killers('Dark Fina').some(x => /Killer\+/.test(x.name)));
+  const others = support.readOthers('killer:demon:one:magic,killer:sword:one:fire,amp:light::magic');
+  assert.deepEqual(others.map(x => [x.part, x.to, x.damage]), [['demon', 'one', 'magic'], ['', 'one', ''], ['light', '', '']]);
+  assert.equal(support.writeOthers(others), 'killer:demon:one:magic,killer::one,amp:light');
+});
+
 test('what a party covers', () => {
   const covers = (kind, element, ...names) => {
     const { value, notes } = support.coverage(kind, names.map(unit), element);
@@ -178,6 +210,14 @@ test('what a party covers', () => {
   // a limit of some stats names them: ATK and MAG on all enemies, DEF and SPR on one
   assert.deepEqual(covers('break', -1, 'Rain'), ['87%', 'ATK, MAG 87%; DEF, SPR 30%, 3 turns, can always be up', 'Rain', 'DEF, SPR: only one enemy']);
   assert.equal(covers('break', -1, 'Nyx').at(-1), 'Always up: DEF 75%; ATK, MAG, SPR 50% (ATK, MAG, SPR: only one enemy)');
+  // killers: physical and magic damage by themselves, unless they are the same
+  const [firion, esther] = ['Wild Rose Firion', 'Blade Breaker Esther'], races = 'Demon, Human, Fairy, Reaper 200%';
+  assert.deepEqual(covers('killer', -1, esther), ['200%', `${races}, 5 turns, can always be up`, esther]);
+  assert.deepEqual(covers('killer', -1, firion, esther), ['200%',
+    `Physical: ${races}; Beast, Avian, Machina, Dragon, Insect, Stone, Plant 100%, 5 turns, can always be up`, `${firion}, ${esther}`,
+    `Magic: ${races}, 5 turns, can always be up`, esther]);
+  assert.equal(covers('killer', -1, firion).at(-1), 'Nobody for magic damage');
+  assert.deepEqual(covers('killer', -1, tifa), [undefined, 'Nobody yet']);
   // fields of different members do not add up, the parts of one field do
   const note = 'One field at a time: a new one replaces the old one', edward = 'Edward & Alphonse Elric';
   assert.ok(covers('field', LIGHT, bartz, edward).includes(note) && covers('statfield', LIGHT, bartz, edward).includes(note));

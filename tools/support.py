@@ -5,9 +5,13 @@ import re
 from game import ACTIVE_LINKS, BURST, IS_SHIFT, LEVEL, NEEDS, PARAMS, PASSIVE, RARITY, REWARDS, SCOPE, SERIES, TYPES, VISION, Effect, num, tidy
 
 COUNT, SHIFT = 'oPD4yL58', 'rZhG3M4b'
-KINDS = ('stat', 'amp', 'field', 'lbmod', 'lbdmg', 'imbue', 'statfield', 'lbfield',
+KINDS = ('stat', 'amp', 'field', 'lbmod', 'lbdmg', 'imbue', 'killer', 'statfield', 'lbfield',
          'mirage', 'general', 'physical', 'magical', 'barrier', 'break', 'imperil', 'ifield', 'weapon')
 FOREVER = 99
+KILLERS = {'92': 'physical damage', '93': 'magic damage'}
+RACES = 12
+# Notes of two effects that are one when their numbers are the same.
+TWINS = {'amp': ('attacks', 'magic'), 'amp +': ('attacks', 'magic'), 'killer': tuple(KILLERS.values())}
 MITIGATION = {'101': 'general', '18': 'physical', '19': 'magical'}
 # Effects that make other abilities usable: index of how many times and for how many turns (1-based, 0: not limited).
 UNLOCK_LIMITS = {'100': (3, 4), '98': (10, 5), '168': (9, 7), '97': (8, 4), '1006': (0, 1)}
@@ -251,6 +255,13 @@ def values(game, e, who):
             yield 'lbdmg', [tidy(e[1])], turns(e[2]), fixed(e.text(4) == '0'), 0
         elif e.kind == '95' and any(first(8)):
             yield 'imbue', [int(x > 0) for x in first(8)], turns(e[9]), both_sides, 0
+        elif e.kind in KILLERS:
+            races = [0] * RACES
+            for race, x in (map(num, text.split('&')) for text in e.params[:8] if '&' in text):
+                for i in range(RACES) if race == 0 else [int(race) - 1]:  # 0: every race
+                    races[i] = max(races[i], tidy(x))
+            if any(races):
+                yield 'killer', races, turns(e[9]), (KILLERS[e.kind],), 0
         elif e.kind == '54':
             yield 'mirage', [int(abs(e[1]))], turns(e[2]), fixed(e[3] == 1), 0
         elif e.kind in MITIGATION and e[1] > 0:
@@ -286,10 +297,18 @@ def support(game, forms):
                 key = (kind, who, tuple(v), lasts, always(lasts, use), (use.cd, use.uses, use.first, use.delay), use.src, use.name, use.needs,
                        notes, top)
                 found[key] = found.get(key, 0) | shifted
-    # An amplify for "LB/abilities" and one for "LB/magic" with the same numbers are one buff for every kind of attack.
+    # A skill can need several effects for the killers of many races.
+    races = {}
+    for key in [k for k in found if k[0] == 'killer']:
+        same = (*key[:2], *key[3:], found.pop(key))
+        races[same] = tuple(map(max, key[2], races.get(same, key[2])))
+    found.update(((*same[:2], v, *same[2:-1]), same[-1]) for same, v in races.items())
+    # An amplify for "LB/abilities" and one for "LB/magic" with the same numbers are one buff for every kind of attack, as are killers for
+    # physical and magic damage.
     for key in list(found):
-        if key[0] in ('amp', 'amp +') and key[9][-1] == 'attacks':
-            twin = (*key[:9], (*key[9][:-1], 'magic'), key[10])
+        one, other = TWINS.get(key[0], (None, None))
+        if one and key[9][-1] == one:
+            twin = (*key[:9], (*key[9][:-1], other), key[10])
             if twin in found:
                 found[(*key[:9], key[9][:-1], key[10])] = found[key] | found.pop(twin)
                 del found[key]

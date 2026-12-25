@@ -1,13 +1,13 @@
 // Who gives what: every buff, protection and debuff with the units that have it, best first.
 import { elementIndex, link, roster, set, state, unitLink } from '../store.js';
-import { KINDS, MOST, ROLES, loadSupport, namesOf, partOf, ranking, readOthers, targets, valueOf, writeOthers } from '../support.js';
+import { DAMAGE, KINDS, MOST, ROLES, damageOf, loadSupport, namesOf, partOf, ranking, readOthers, targets, valueOf, writeOthers } from '../support.js';
 import { choice, effect, filters, forWhom, fx, h, icon, line, marks, paged, reveal, title } from '../ui.js';
 
 const PARTY = 6;
 const partyOf = () => (state.t ?? '').split(',').filter(id => id && id !== 'none');
 const kindOf = () => Object.hasOwn(KINDS, state.k ?? '') ? state.k : 'amp';
 
-/** The chosen element, stat or weapon of a kind, -1 for any. The element is the one all pages share. */
+/** The chosen element, stat, weapon or race of a kind, -1 for any. The element is the one all pages share. */
 const chosenPart = kind => KINDS[kind].by === 'element' ? elementIndex() : partOf(kind, state.s);
 
 export default async function supportPage() {
@@ -15,7 +15,7 @@ export default async function supportPage() {
   const kinds = ROLES.map(role => {
     const own = Object.entries(KINDS).filter(([, k]) => k.role === role);
     const node = choice(role, Object.fromEntries(own.map(([key, { text }]) => [key, { text: [fx(key), text] }])),
-      kindOf, k => set({ k, s: '', to: '' }), { keep: true, className: 'chips kinds' });
+      kindOf, k => set({ k, s: '', to: '', d: '' }), { keep: true, className: 'chips kinds' });
     return h('section', { class: 'role' }, h('h2', null, role), node);
   });
   const versions = filters(true); // its element and category rows only show where they fit
@@ -36,15 +36,19 @@ export default async function supportPage() {
     if (kind !== drawnKind) {
       pickers = [];
       parts.replaceChildren();
-      if (spec.by === 'stat' || spec.by === 'weapon') {
-        pickers.push(choice(spec.by, Object.fromEntries(namesOf(kind).map(n => [n.toLowerCase(), { text: spec.by === 'stat' && !spec.foe ? [fx(n), n] : n }])),
+      if (spec.by && spec.by !== 'element') {
+        pickers.push(choice(spec.by, Object.fromEntries(namesOf(kind).map(n => [n.toLowerCase(), { text: spec.by === 'race' || spec.by === 'stat' && !spec.foe ? [fx(n), n] : n }])),
           () => state.s ?? '', s => set({ s })));
         parts.append(pickers[0]);
       }
       const to = choice('Target', Object.fromEntries(Object.entries(targets(kind)).map(([key, [text]]) => [key, { text }])),
         () => Object.hasOwn(targets(kind), state.to ?? '') ? state.to ?? '' : '', value => set({ to: value }), { keep: true });
       pickers.push(to);
-      target.replaceChildren(to);
+      if (spec.damage) {
+        pickers.push(choice('Damage', Object.fromEntries(Object.entries(DAMAGE).map(([key, text]) => [key, { text }])),
+          () => damageOf(kind, state.d), d => set({ d }), { keep: true }));
+      }
+      target.replaceChildren(...pickers.slice(pickers.indexOf(to)));
       about.textContent = spec.about;
       drawnKind = kind;
     }
@@ -58,7 +62,7 @@ export default async function supportPage() {
     always.checked = state.up === '1';
     sort.value = state.sort === 'up' ? 'up' : '';
 
-    const key = [kind, state.e, state.c, state.from, state.s, state.to, state.up, state.sort, state.set, state.and].join();
+    const key = [kind, state.e, state.c, state.from, state.s, state.to, state.d, state.up, state.sort, state.set, state.and].join();
     showParty(overdrive);
     if (key === drawn) return;
     drawn = key;
@@ -83,13 +87,13 @@ export default async function supportPage() {
 
   function units(kind) {
     joins = [];
-    const i = chosenPart(kind), to = lettersOf(kind, state.to), always = state.up === '1';
-    const more = readOthers(state.and).map(x => ({ kind: x.kind, i: partOf(x.kind, x.part), to: lettersOf(x.kind, x.to), always }));
-    const found = ranking(roster().units, { kind, i, to, always }, state.sort === 'up', more);
+    const i = chosenPart(kind), to = lettersOf(kind, state.to), always = state.up === '1', damage = damageOf(kind, state.d);
+    const more = readOthers(state.and).map(x => ({ kind: x.kind, i: partOf(x.kind, x.part), to: lettersOf(x.kind, x.to), always, damage: x.damage }));
+    const found = ranking(roster().units, { kind, i, to, always, damage }, state.sort === 'up', more);
     const top = Math.max(...found.map(x => valueOf(x.effects[0], i))), list = h('ul', { class: 'givers' });
     const page = paged(list, 40, x => giver(x, i, top, more, joins));
     page.show(found);
-    const what = [{ kind, i }, ...more].map(nameOf).join(' + ');
+    const what = [{ kind, i, damage }, ...more].map(nameOf).join(' + ');
     summary.textContent = found.length ? `${what}: ${found.length} ${found.length === 1 ? 'unit' : 'units'}`
       : `${what}: no unit with these filters. Try another target or version${more.length ? ', ask for fewer effects' : ''}${always ? ', or turn off “Can always be up”' : ''}.`;
     box.replaceChildren(list, page.more);
@@ -103,16 +107,22 @@ export default async function supportPage() {
 
 const lettersOf = (kind, to) => (targets(kind)[to] ?? targets(kind)[''])[1];
 
-/** "Element amplify (Light)" */
-const nameOf = ({ kind, i }) => KINDS[kind].text + (i >= 0 ? ` (${namesOf(kind)[i]})` : '');
+/** "Element amplify (Light)", "Killer (Demon, magic)" */
+const nameOf = ({ kind, i, damage }) => {
+  const parts = [namesOf(kind)[i], damage].filter(Boolean);
+  return KINDS[kind].text + (parts.length ? ` (${parts.join(', ')})` : '');
+};
 
-/** More effects that the same unit has to have, each with its own element, stat or weapon and target. */
+/** The icon of the chosen race, else that of the kind. */
+const iconOf = ({ kind, i }) => fx(KINDS[kind].by === 'race' && i >= 0 ? namesOf(kind)[i] : kind);
+
+/** More effects that the same unit has to have, each with its own element, stat, weapon or race and target. */
 function otherEffects() {
   const rows = h('ul', { class: 'others' });
   const add = h('button', { type: 'button', class: 'button', onclick: () => {
     const now = readOthers(state.and), used = [kindOf(), ...now.map(x => x.kind)];
     const kind = ['general', 'amp', 'stat', 'break', 'imperil', 'field'].find(k => !used.includes(k));
-    write([...now, { kind, part: KINDS[kind].by === 'element' ? state.e : '', to: '' }]);
+    write([...now, { kind, part: KINDS[kind].by === 'element' ? state.e : '', to: '', damage: '' }]);
     rows.lastChild.querySelector('select').focus();
   } });
   const write = list => set({ and: writeOthers(list) });
@@ -123,15 +133,19 @@ function otherEffects() {
     return node;
   };
   const option = ([value, text]) => h('option', { value }, text);
-  const row = ({ kind, part, to }, n) => h('li', null, fx(kind),
+  const row = ({ kind, part, to, damage }, n) => h('li', null, iconOf({ kind, i: partOf(kind, part) }),
     select('Effect', ROLES.map(role => h('optgroup', { label: role }, Object.entries(KINDS).filter(([key, k]) => k.role === role && key !== 'overdrive')
       .map(([key, k]) => option([key, k.text])))), kind, value => {
-      change(n, { kind: value, part: KINDS[value].by === 'element' ? state.e : '', to: '' });
+      change(n, { kind: value, part: KINDS[value].by === 'element' ? state.e : '', to: '', damage: '' });
       rows.children[n].querySelector('select').focus();
     }),
     KINDS[kind].by && select(`Which ${KINDS[kind].by}`, [['', `Any ${KINDS[kind].by}`], ...namesOf(kind).map(name => [name.toLowerCase(), name])].map(option),
-      part, value => change(n, { part: value })),
+      part, value => {
+        change(n, { part: value });
+        rows.children[n].firstChild.replaceWith(iconOf({ kind, i: partOf(kind, value) })); // the row stays while it is used
+      }),
     select('Target', Object.entries(targets(kind)).map(([key, [text]]) => option([key, text])), to, value => change(n, { to: value })),
+    KINDS[kind].damage && select('Damage', Object.entries(DAMAGE).map(option), damage, value => change(n, { damage: value })),
     h('button', { type: 'button', class: 'remove', 'aria-label': `Remove ${KINDS[kind].text}`, onclick: () => {
       write(readOthers(state.and).filter((_, i) => i !== n));
       add.focus();
@@ -170,7 +184,7 @@ function giver({ unit, effects, also }, i, top, others, joins) {
     icon(unit),
     h('div', { class: 'who' }, name, h('small', null, marks(unit).join(', '))),
     effect(best, i),
-    also.length > 0 && h('div', { class: 'also' }, also.map((x, n) => h('div', null, fx(x.kind), h('div', null, h('small', null, nameOf(others[n])), effect(x, others[n].i))))),
+    also.length > 0 && h('div', { class: 'also' }, also.map((x, n) => h('div', null, iconOf(others[n]), h('div', null, h('small', null, nameOf(others[n])), effect(x, others[n].i))))),
     more, join);
 }
 

@@ -95,7 +95,7 @@ def support_data(game, entries_of_unit):
         entries = []
         for kind, who, values, turns, up, use, source, name, form, needs, notes, top in found:
             same = {v for v in values if v}
-            if len(values) > 4 and len(same) == 1:  # one value for some of the elements or weapons: [bits, value]
+            if len(values) > 4 and len(same) == 1:  # one value for some of the elements, weapons or races: [bits, value]
                 values = [sum(1 << i for i, v in enumerate(values) if v), same.pop()]
             e = [support.KINDS.index(kind), who, values, turns, up, use, text(source), text(name), form, [*map(text, needs)], [*map(text, notes)], top]
             while e[-1] in (0, []):
