@@ -59,6 +59,8 @@ def describe(game, base, forms):
             while not values[-1]:
                 values.pop()
             hits.append({'v': values, 'a': d['amplify'], 'b': d['name']})
+            if d['attack_class'] != '1':
+                hits[-1]['t'] = int(d['attack_class'])  # absent for physical, 2 magic, 3 hybrid, 4 fixed (including evocation)
             if d['elements'] is not None:
                 hits[-1]['e'] = d['elements']  # missing: the weapon decides
     if hits:

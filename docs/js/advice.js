@@ -1,11 +1,11 @@
-import { own } from './calc.js';
+import { fieldType } from './calc.js';
 
 // Which leaders, overdrives and fields help a given party. A party is a list of units.
 
 /** Keys are "e0".."e7" for elements and category keys for everything else. */
 const has = (unit, key) => /^e\d$/.test(key) ? unit.e.includes(+key[1]) : unit.c.includes(key);
 
-const gets = (unit, { keys }) => keys.every(key => has(unit, key));
+const gets = (unit, { keys, only }) => (!only || unit.field === only) && keys.every(key => has(unit, key));
 
 /** In a team for one element (-1: any), support for another element is no help even if a member happens to have it. */
 const fits = (element, keys) => element < 0 || keys.every(key => !/^e\d$/.test(key) || key === `e${element}`);
@@ -40,7 +40,10 @@ export const overdrivesFor = (party, overdrives, element, perKind) =>
     best(party, element, overdrives.filter(o => o.kind === kind)).slice(0, perKind));
 
 /** Fields act on the element of the attack, whatever the unit's own is, so this party is a list of { unit, form }.
- *  `field` names the eight values per element: "fa" amplify, which evocation damage never gets, or "fi" enemy imperil. */
-export const fieldsFor = (party, units, field, element) =>
-  best(party.map(({ unit, form }) => ({ e: field === 'fa' && own(form).evocation ? [] : form.e ?? unit.e })), element, units.flatMap(unit =>
-    unit[field].map((value, e) => ({ unit, keys: [`e${e}`], value })).filter(x => x.value)));
+ *  Enemy imperils reach every attack class. Amplify fields may target just physical or magic attacks. */
+export function fieldsFor(party, units, field, element) {
+  const amplify = field === 'fa';
+  const attacks = party.map(({ unit, form }) => ({ e: form.e ?? unit.e, field: fieldType(form) }));
+  return best(amplify ? attacks.filter(a => a.field) : attacks, element, units.flatMap(unit =>
+    unit[field].map((value, e) => ({ unit, keys: [`e${e}`], value, only: amplify && unit.fo })).filter(x => x.value)));
+}

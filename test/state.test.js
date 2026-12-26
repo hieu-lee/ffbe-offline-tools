@@ -81,3 +81,20 @@ test('calculator units survive the address', () => {
   assert.equal(parse('custom!name=My Rain!lb=x').values.name, 'My Rain');
   assert.equal(parse('nobody'), null);
 });
+
+test('calculator links distinguish ordinary amplification from an elemental field', () => {
+  go('#/calculator');
+  const kall = parse('100038907');
+  assert.equal(kall.values.type, 'fixedHybrid');
+  assert.deepEqual(parse(write(kall)), kall);
+  const id = '100040007';
+  const old = parse(id + '!amplify=170');
+  assert.deepEqual([old.values.amplify, old.values.field], [170, 0]);
+  assert.deepEqual(parse(write(old)), old);
+  const edited = parse(id + '!field=70!amplify=200');
+  assert.deepEqual([edited.values.amplify, edited.values.field], [200, 70]);
+  assert.deepEqual(parse(write(edited)), edited);
+  const changed = parse(id);
+  changed.values.amplify = 123;
+  assert.deepEqual(parse(write(changed)), changed);
+});

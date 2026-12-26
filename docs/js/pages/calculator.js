@@ -7,15 +7,15 @@ import { h, icon, title, unitInput } from '../ui.js';
 const MAX = 6;
 const ENEMY = { def: 3300000, spr: 3300000 };
 const BLANK = {
-  type: 'physical', level: 120, atk: 10000, mag: 10000, mod: 1000, vmin: 1, vmax: 1, amplify: 0, imperil: 0, lb: 0,
+  type: 'physical', level: 120, atk: 10000, mag: 10000, mod: 1000, vmin: 1, vmax: 1, amplify: 0, field: 0, imperil: 0, lb: 0,
   killer: 0, jump: 0, evoMag: 0, evoDamage: 0, chain: 1, overdrive: 0, bonus: 0,
 };
 const EXTRA = { resist: 0, single: 0, name: '' };
 
 // key: [label, attack types that use it (all when missing)]
 const INPUTS = {
-  atk: ['ATK or DEF, buffed', ['physical', 'hybrid']],
-  mag: ['MAG or SPR, buffed', ['magical', 'hybrid', 'evoke']],
+  atk: ['ATK or DEF, buffed', ['physical', 'hybrid', 'fixedAtk', 'fixedHybrid']],
+  mag: ['MAG or SPR, buffed', ['magical', 'hybrid', 'evoke', 'fixedMag', 'fixedHybrid']],
   level: ['Unit level'],
   mod: ['Total modifier'],
   vmin: ['Variance, lowest'],
@@ -27,6 +27,7 @@ const INPUTS = {
   evoMag: ['Evoke magic %', ['evoke']],
   evoDamage: ['Evoke damage %', ['evoke']],
   amplify: ['Elemental amplify %'],
+  field: ['Element field %', ['physical', 'magical', 'hybrid']],
   imperil: ['Weapon imperil %'],
   overdrive: ['General amplify %'],
   bonus: ['DV party bonus %'],
@@ -47,18 +48,26 @@ export function parse(text) {
   const [id, ...changes] = text.split('!');
   if (id !== 'custom' && !unitOf(id)) return null;
   const values = defaults(id);
+  let hasField = false, hasAmplify = false;
   for (const change of changes) {
     const [key, value] = change.split('=');
     if (key === 'name') values.name = value;
-    else if (key === 'type') values.type = TYPES[value] ? value : values.type;
-    else if (key in values && Number.isFinite(+value)) values[key] = +value;
+    else if (key === 'type') values.type = Object.hasOwn(TYPES, value) ? value : values.type;
+    else if (Object.hasOwn(values, key) && Number.isFinite(+value)) {
+      values[key] = +value;
+      if (key === 'amplify') hasAmplify = true;
+      if (key === 'field') hasField = true;
+    }
   }
+  // Old links edited a combined amplify. New links include the field with every edited amplify.
+  if (hasAmplify && !hasField) values.field = 0;
   return { id, values };
 }
 
 export function write({ id, values }) {
   const base = defaults(id);
-  return [id, ...Object.keys(values).filter(k => values[k] !== base[k]).map(k => `${k}=${String(values[k]).replace(/[!~=]/g, ' ')}`)].join('!');
+  const changes = Object.keys(values).filter(k => values[k] !== base[k] || (k === 'field' && values.amplify !== base.amplify));
+  return [id, ...changes.map(k => `${k}=${String(values[k]).replace(/[!~=]/g, ' ')}`)].join('!');
 }
 
 export default function calculator() {

@@ -42,7 +42,7 @@ export default function unitPage() {
     }
     panel.update();
     drawDigits(number, value);
-    caption.textContent = `Max Burst (${short(value)}) with ${named(form)}, ${own(form).shift ? 'Brave Shift form' : 'base form'}${e < 0 ? '' : deals(form, e) ? `, counting its ${ELEMENTS[e]} amplify` : `. ${ELEMENTS[e]} support does not help: it deals ${dealt(form)}`}`;
+    caption.textContent = `Max Burst (${short(value)}) with ${named(form)}, ${formName(form)}${e < 0 ? '' : deals(form, e) ? `, counting its ${ELEMENTS[e]} amplify` : `. ${ELEMENTS[e]} support does not help: it deals ${dealt(form)}`}`;
     left.replaceChildren(explain(form, row, party), ownPanel);
     right.replaceChildren(ways(unit, e), raise(row, party), together);
     refreshLinks(together);
@@ -66,6 +66,7 @@ export default function unitPage() {
 }
 
 /** The attack in words: "Quadruple Black Magic: Darkga ×4". */
+const formName = form => ['base form', 'Brave Shift form', 'super limit burst'][own(form).shift];
 const named = form => own(form).twice ? `${form.b}, used twice with two weapons` : form.b;
 
 /** The element of the attack in words. */
@@ -86,7 +87,8 @@ function explain(form, row, party) {
     ['Chain modifier', '', f.chain],
     ['Weapon variance', '', f.variance],
     !mine.skill && ['Limit burst damage', `300% passive + ${better(mine.lb, values.lb)} + ${values.lbField}% field`, f.lb],
-    mine.evocation ? ['Evoke magic', '300% passive', f.killer] : ['Killers', `300% passive + ${better(mine.killer, values.killer)}`, f.killer],
+    row.fixed ? ['Fixed attack', 'No killers or elemental amplification fields', 1]
+      : mine.evocation ? ['Evoke magic', '300% passive', f.killer] : ['Killers', `300% passive + ${better(mine.killer, values.killer)}`, f.killer],
     mine.evocation > 0 && ['Evoke damage', `300% passive${mine.evoke ? ` + ${mine.evoke}% of its own` : ''}`, f.evoDamage],
     mine.jump > 0 && ['Jump damage', `${whole(mine.jump)}% of its own, on average over all hits of the skill`, f.jump],
     ['Elemental amplify', row.plain ? 'none, the attack has no element' : `${u.amplify}%${from('amplify')}${u.field ? ` + ${u.field}% field` : ''}`, f.amplify],
@@ -113,7 +115,7 @@ function ways(unit, element) {
     .filter((x, i, all) => all.findIndex(y => y.form.b === x.form.b && short(y.value) === short(x.value)) === i && x.value > all[0].value / 20);
   return h('section', { class: 'panel', hidden: !others.length }, title('Its other attacks'),
     h('p', { class: 'note' }, 'Skills that another attack always beats are left out.'), h('ul', { class: 'bars' }, others.slice(0, 5).map(x => h('li', null,
-    h('span', null, `${named(x.form)}${own(x.form).shift === own(best.form).shift ? '' : own(x.form).shift ? ' (Brave Shift form)' : ' (base form)'}`), h('b', null, short(x.value)),
+    h('span', null, `${named(x.form)}${own(x.form).shift === own(best.form).shift ? '' : ` (${formName(x.form)})`}`), h('b', null, short(x.value)),
     h('span', { class: 'meter', style: { '--w': x.value / best.value } })))));
 }
 

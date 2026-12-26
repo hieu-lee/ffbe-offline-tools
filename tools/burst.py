@@ -63,8 +63,8 @@ class Cast:
     @property
     def elements(self):
         found = tuple(i for i, x in enumerate(self.row[BURST_ELEMENTS].split(',')) if x == '1')
-        # An attack without an element takes that of the weapon, but magic never does.
-        return found if found or self.attack_class == '2' else None
+        # Only physical and hybrid attacks inherit a weapon element.
+        return found if found or self.attack_class not in ('1', '3') else None
 
 
 @dataclass(frozen=True)
@@ -287,17 +287,17 @@ def groups(cast):
     """Damage parts by what the formula sees as one kind of damage."""
     out = defaultdict(list)
     jumps = any(p.kind in JUMPS for p in cast.parts)  # apart, because their modifiers do not compare with others
+    # Attack class determines killers and fields independently of the stats used for damage.
     for p in cast.parts:
-        elements = () if p.evoke and not cast.elements else cast.elements  # an evocation never takes that of the weapon
-        out[p.stats, p.evoke, cast.attack_class == '2', elements, jumps].append(p)
+        out[p.stats, p.evoke, cast.attack_class, cast.elements, jumps].append(p)
     return out
 
 
 def parts_for(cast, group):
     """Damage parts of a cast that count in a turn with this kind of damage: a weapon can have the element that other casts have."""
     found = groups(cast)
-    stats, evoke, magical, elements, jumps = group
-    return found.get(group) or (found.get((stats, evoke, magical, None, jumps)) if elements and not jumps else None)
+    stats, evoke, attack_class, elements, jumps = group
+    return found.get(group) or (found.get((stats, evoke, attack_class, None, jumps)) if elements and not jumps else None)
 
 
 def value(cast, parts, boosts, alone=True):
@@ -385,7 +385,7 @@ def skill_turns(kit, boosts):
 TURNS = {'3': 5, '92': 9, '93': 9, '149': 4, '163': 5, '172': 3}  # index of how long a buff lasts
 
 
-def buffs(effects, stat, magical, spell=False, skill=False):
+def buffs(effects, stat, attack_class, spell=False, skill=False):
     """The best buffs of [(effect, of this form?)] for one kind of damage."""
     out = dict(flat=0, lb=0, killer=0, buff=0, focus=0, imperil=0, evoke=0, jump=0)
     amplify = [0] * 8
@@ -406,7 +406,7 @@ def buffs(effects, stat, magical, spell=False, skill=False):
                 highest('lb', e[1])
             elif e.kind == '149' and e.text(1) == str(int(spell)):
                 amplify = [max(a, num(x)) for a, x in zip(amplify, e.text(2).split('&') + ['0'] * 8)]
-            elif e.kind == ('93' if magical else '92'):
+            elif attack_class != '4' and e.kind == ('93' if attack_class == '2' else '92'):
                 highest('killer', max([0] + [num(x[2:]) for x in e.params[:8] if x.startswith('0&')]))
             elif e.kind == '3':
                 highest('buff', e[stat + 1])
@@ -421,6 +421,8 @@ def buffs(effects, stat, magical, spell=False, skill=False):
 
 def beats(a, b):
     """Whether attack `a` of a form does at least as much damage as `b` whatever the party, gear and element."""
+    if (a['attack_class'] == '4') != (b['attack_class'] == '4'):
+        return False
     if (a['stat'], a.get('second'), a['evocation']) != (b['stat'], b.get('second'), b['evocation']) or a['elements'] not in (None, b['elements']):
         return False
     lb = 1 if a.get('skill') == b.get('skill') else 4 if b.get('skill') else 0  # a limit burst has at least +300% damage
@@ -435,19 +437,22 @@ def attacks(game, unit, other=None):
     unit shifts, so those of both forms count. Passives and stored MAG do not carry over."""
     effects = [(e, True) for e in game.kit(unit)] + [(e, False) for e in (game.kit(other) if other else [])]
 
+    # The master tables also represent a super limit burst as a second form.
+    form = 2 if game.lasts_for_burst(unit) else int(unit[IS_SHIFT] == '1')
+
     def describe(name, group, sums, own, **turn):
-        (stat, *second), evoke, _, elements, _ = group
+        (stat, *second), evoke, attack_class, elements, _ = group
         out = {
             'mod': sums[0], 'boost': sums[1], 'stat': stat, 'base': game.base_stat(unit, stat), 'flat': own['flat'],
             'level': int(unit[MAX_LEVEL]), 'plus': int(unit[VISION] == '2'), **{k: own[k] for k in ('lb', 'killer', 'buff', 'imperil')},
             'focus': own['focus'] if stat == MAG else 0,
-            'evocation': int(evoke), 'evoke': own['evoke'] if evoke else 0, 'shift': int(unit[IS_SHIFT] == '1'), 'mp': sums[2], **turn,
+            'evocation': int(evoke), 'evoke': own['evoke'] if evoke else 0, 'shift': form, 'mp': sums[2], **turn,
         }
         for s in second:  # the attack uses both stats, half each
-            more = buffs(effects, s, False)
+            more = buffs(effects, s, attack_class)
             out |= {'second': s, 'base2': game.base_stat(unit, s), 'flat2': more['flat'], 'buff2': more['buff'], 'focus2': own['focus'] if s == MAG else 0}
         return {k: tidy(v) for k, v in out.items()} | {
-            'name': name, 'amplify': [tidy(a) for a in own['amplify']], 'elements': None if elements is None else list(elements)}
+            'name': name, 'attack_class': attack_class, 'amplify': [tidy(a) for a in own['amplify']], 'elements': None if elements is None else list(elements)}
 
     burst = game.burst_of(unit, game.kit(unit))
     row = game.bursts[burst]
@@ -457,7 +462,7 @@ def attacks(game, unit, other=None):
     if found:
         group = max(found, key=lambda g: worth(found[g]))
         out.append(describe(lb.name, group, found[group], buffs(effects, group[0][0], group[2])))
-    if game.lasts_for_burst(unit):
+    if form == 2:
         return out
     kit = Kit(game, unit)
     kit.cast_burst(burst)

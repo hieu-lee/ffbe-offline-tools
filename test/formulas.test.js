@@ -277,3 +277,53 @@ test('large numbers are shortened', () => {
   assert.equal(short(9999999999), '10.0 B');
   assert.equal(short(0), '0');
 });
+
+test('fixed attacks retain the ice amp but skip killers and amplification fields', () => {
+  const kall = unit('Kall');
+  const { form, row, party, value } = strongest(kall, DEFAULTS, 1);
+  assert.deepEqual([form.b, own(form).shift], ['Isberg Klinga', 2]);
+  assert.equal(own(strongest(unit('Crimson Knight Rain'), DEFAULTS).form).shift, 1);
+  assert.equal(short(value), '10.1 Qa');
+  assert.equal(short(strongest(unit('Dragon Knight Baran'), DEFAULTS).value), '3.17 Qa');
+  assert.equal(strongest(unit('Fastest in the Skies Setzer'), DEFAULTS).form.b, 'True Slot - Special');
+  assert.equal(gains(row, party).some(([name]) => name.includes('killer')), false);
+  assert.equal(gains(row, party).some(([name]) => name.includes('elemental amplify')), true);
+  const inputs = calculatorInputs(kall, DEFAULTS, 1);
+  assert.deepEqual([inputs.type, inputs.mod, inputs.killer, inputs.amplify, inputs.field], ['fixedHybrid', 7850, 0, 200, 0]);
+
+  // The isolated game formula with 10k ATK/MAG, 100k DEF/SPR and both EX bonuses active.
+  const example = { ...inputs, atk: 10000, mag: 10000, def: 100000, spr: 100000, lb: 0, imperil: 0, resist: 0,
+    killer: 600, field: 70, amplify: 0, chain: 1, vmin: 1, vmax: 1, overdrive: 0, bonus: 0 };
+  const max = changes => Math.round(damage({ ...example, ...changes }).max);
+  assert.equal(max({}), 17270000);
+  assert.equal(max({ amplify: 200 }), 51810000);
+  assert.equal(max({ vmax: 1.5 }), 25905000);
+  assert.equal(max({ imperil: 40, lb: 300, amplify: 200, vmax: 1.5 }), 435204000);
+  assert.equal(max({ type: 'hybrid', killer: 0 }), 29359000);
+  assert.equal(max({ type: 'fixedMag', atk: 20000 }), 17270000);
+  assert.equal(max({ type: 'fixedAtk', mag: 20000 }), 17270000);
+});
+
+test('field recommendations and attack choices follow attack class, independent of scaling stat', () => {
+  const kall = unit('Kall'), regina = unit('Ultimate Regina');
+  const fixed = kall.d.find(f => f.b === 'Isberg Klinga');
+  const spell = kall.d.find(f => f.b.includes('Blizzaja'));
+  const cannon = regina.d.find(f => f.b === 'Regina Cannon'); // physical even though it scales with MAG
+  const cold = unit('King of Destruction Zoma').d.find(f => f.b.includes('Cold Breath'));
+  const mug = unit('Lion').d.find(f => f.b.includes('Mug'));
+  const ice = { fa: [0, 70], fi: [0, 40] };
+  const fields = (source, ...forms) => fieldsFor(forms.map(form => ({ unit: kall, form })), [source], 'fa', 1).map(x => x.n);
+  assert.deepEqual(fields(ice, fixed, spell, cannon, cold), [2]);
+  assert.deepEqual(fields({ ...ice, fo: 'magic' }, fixed, spell, cannon, cold), [1]);
+  assert.deepEqual(fields({ ...ice, fo: 'physical' }, fixed, spell, cannon, cold), [1]);
+  assert.deepEqual(fieldsFor([{ unit: kall, form: fixed }], [ice], 'fi', 1).map(x => x.value), [40]);
+  assert.deepEqual(mug.e, []);
+  const stats = form => {
+    const { row } = attack(form, DEFAULTS, 1);
+    return [row.m[2], row.m[5]];
+  };
+  assert.deepEqual(stats(mug), [0, 0]);
+  assert.deepEqual(stats(cold), [0, 0]);
+  assert.deepEqual(stats(spell), [550, 100]);
+  assert.deepEqual(stats(cannon), [550, 100]);
+});
