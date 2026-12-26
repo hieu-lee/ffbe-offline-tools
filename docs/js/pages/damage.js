@@ -1,12 +1,12 @@
 // Damage ranking. A row is built once; a changed setting only rewrites numbers and, if needed, the order.
-import { own, short, strongest } from '../calc.js';
-import { dealers, elementIndex, keyName, roster, search as searchUnits, set, setup, state, unitLink } from '../store.js';
+import { modifier, own, short, strongest } from '../calc.js';
+import { dealers, elementIndex, keyName, search as searchUnits, set, setup, state, unitLink } from '../store.js';
 import { elementIcons, filters, h, mainCategories, marks, paged, settings, sprite } from '../ui.js';
 
 // What the list shows and sorts by: [label, number of a result, its text]
 const SORTS = {
   '': ['Max Burst', x => x.value, short],
-  mod: ['Limit burst modifier', x => own(x.form).mod + own(x.form).boost, n => `× ${n}`],
+  mod: ['Modifier', (x, values) => modifier(x.form, values), n => `× ${+n.toFixed(1)}`],
   base: ['Base stat', x => own(x.form).base, n => `${n}`],
   name: ['Name', x => x.value, short],
 };
@@ -24,7 +24,6 @@ export default function damage() {
     search.value = '';
     set({ q: '', e: '', c: '', from: '' });
   } }, 'Clear search and filters');
-  const without = h('p', { class: 'note' });
   const rows = new Map();
   let results = new Map(), order = null;
 
@@ -56,7 +55,7 @@ export default function damage() {
     const [, metric, write] = SORTS[sort.value], values = setup(), e = elementIndex();
     const sorted = searchUnits(dealers(), state.q ?? '').map(unit => {
       const x = strongest(unit, values, e);
-      return { unit, value: x.value, shown: metric(x) };
+      return { unit, value: x.value, shown: metric(x, values) };
     }).sort(sort.value === 'name' ? (a, b) => a.unit.n.localeCompare(b.unit.n, 'en') : (a, b) => b.shown - a.shown || b.value - a.value);
     const top = Math.max(...sorted.map(x => x.shown));
     results = new Map(sorted.map(({ unit, shown }, i) => [unit, { text: write(shown), rank: i + 1, share: shown / top }]));
@@ -67,15 +66,13 @@ export default function damage() {
     order = next;
 
     summary.textContent = sorted.length === 1 ? '1 unit' : `${sorted.length} units`;
-    without.textContent = `Neo Vision units without a number, because their limit burst deals no damage or a kind the formula does not cover: ${roster().units.filter(u => u.v && !u.d).length}.`;
     clear.hidden = !(state.q || state.e || state.c || state.from);
   }
 
   const node = h('div', null,
     h('h1', { tabindex: -1 }, 'Damage ranking'),
-    h('p', { class: 'intro' }, 'Max Burst is the damage of one limit burst with every boost up, before enemy defence. Use it to compare units, not as the number you will see in battle. Qa stands for quadrillion, T for trillion.'),
+    h('p', { class: 'intro' }, 'Max Burst is the damage of the strongest turn with every boost up, before enemy defence: a limit burst, or a skill, or several of them if the unit can use them in one turn. The page of a unit tells which. Use it to compare units, not as the number you will see in battle. Qa stands for quadrillion, T for trillion.'),
     h('div', { class: 'tools' }, h('label', null, 'Search', search), h('label', null, 'Sort by', sort)),
-    bar, panel, h('div', { class: 'tools' }, summary, clear), list, page.more,
-    without);
+    bar, panel, h('div', { class: 'tools' }, summary, clear), list, page.more);
   return { node, update };
 }

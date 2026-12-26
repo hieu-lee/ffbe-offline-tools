@@ -7,6 +7,9 @@ const FIELDS = ['base', 'lb', 'killer', 'evoDamage', 'amplify', 'field', 'imperi
 
 const up = percent => 1 + percent / 100;
 
+/** An attack that uses two stats, half each, does as much damage as one with this stat. */
+const mean = (a, b) => Math.sqrt((a ** 2 + b ** 2) / 2);
+
 /** What a row { m, level } uses once the party values are applied: each only counts when it beats the unit's own. */
 export function effective(row, party) {
   const u = Object.fromEntries(FIELDS.map((k, i) => [k, row.m[i]]));
@@ -18,8 +21,12 @@ export function effective(row, party) {
   u.amplify = Math.max(amplify, u.amplify);
   u.imperil = Math.max(imperil, u.imperil);
   u.leader = Math.max(leader, u.leader);
-  const percent = u.buff + u.statOverdrive + u.focus + u.leader;
-  return { ...u, raised, percent, stat: u.geared + (u.unitStat + u.cardStat) * percent / 100, defence: Math.max(1, defence), level: row.level ?? 120 };
+  const percent = u.buff + u.statOverdrive + u.focus + u.leader, { second } = row;
+  // The buffed stats, one or two, with `more` percent on top.
+  const stats = more => [u.geared + (u.unitStat + u.cardStat) * (percent + more) / 100,
+    ...second ? [second.geared + (second.unitStat + u.cardStat) * (Math.max(buff, second.buff) + u.statOverdrive + second.focus + second.leader + more) / 100] : []];
+  const stat = (more = 0) => second ? mean(...stats(more)) : stats(more)[0];
+  return { ...u, raised, percent, stats: stats(0), stat: stat(), buffed: stat(100), jump: row.jump ?? 0, defence: Math.max(1, defence), level: row.level ?? 120 };
 }
 
 /** The Max Burst number as a list of factors; their product is the result. */
@@ -38,6 +45,7 @@ function split(u) {
     amplify: up(u.amplify + u.field),
     killer: up(u.killer),
     evoDamage: up(u.evoDamage),
+    jump: up(u.jump),
     overdrive: up(u.overdrive),
   };
 }
@@ -68,6 +76,7 @@ export const SETUP = {
     ['card', 'Vision card stat', '', 170],
     ['roll', 'Weapon variance, average', '×', 1.5],
     ['chain', 'Chain modifier', '×', 6],
+    ['mp', 'MP, for skills that turn it into damage', '', 7000],
     ['defence', 'Enemy DEF or SPR', '', 1],
   ],
 };
@@ -78,57 +87,62 @@ const CAP = { stat: 400, statPlus: 600, flat: 10000, lb: 300, killer: 300, evoke
 
 export const STATS = ['ATK', 'DEF', 'MAG', 'SPR'];
 export const OWN = ['mod', 'boost', 'stat', 'base', 'flat', 'level', 'plus', 'lb', 'killer', 'buff', 'focus', 'imperil',
-  'evocation', 'evoke', 'shift'];
+  'evocation', 'evoke', 'shift', 'skill', 'twice', 'mp', 'jump', 'second', 'base2', 'flat2', 'buff2', 'focus2'];
 
-/** Values of one Brave Shift form by name, from the compact list in data.json. */
-export const own = form => form.own ??= Object.fromEntries(OWN.map((k, i) => [k, form.v[i]]));
+/** Values of one attack by name, from the compact list in data.json. It leaves out zeros at the end. */
+export const own = form => form.own ??= Object.fromEntries(OWN.map((k, i) => [k, form.v[i] ?? 0]));
+
+/** Modifier of an attack with everything of the unit's own. */
+export const modifier = (form, s) => own(form).mod + own(form).boost + own(form).mp * s.mp;
 
 const ALL = [0, 1, 2, 3, 4, 5, 6, 7];
 
-/** Elements the limit burst can deal. A physical one without an element (no `e`) takes that of the weapon. */
+/** Elements the attack can deal. A physical one without an element (no `e`) takes that of the weapon. */
 export const deals = (form, element) => element < 0 ? form.e?.length !== 0 : !form.e || form.e.includes(element);
 
-/** Inputs of the Max Burst formula for one form in a team for `element` (-1: its best one). Amplify from the party only
+/** Inputs of the Max Burst formula for one attack (`form`: an entry of unit.d) in a team for `element` (-1: its best one). Amplify from the party only
  *  helps an attack of that element; without it the unit is left with its own amplify. */
 export function attack(form, s, element = -1) {
   const u = own(form);
   const helped = deals(form, element);
-  const passives = u.plus ? CAP.statPlus : CAP.stat;
+  const geared = (base, flat, gear) => (base + s.card) * up(u.plus ? CAP.statPlus : CAP.stat) + Math.min(CAP.flat, flat) + gear;
+  const leader = stat => stat % 2 ? s.leaderDefence : s.leader;
   return {
     row: {
-      level: u.level, evocation: u.evocation, plain: form.e?.length === 0,
+      level: u.level, evocation: u.evocation, plain: form.e?.length === 0, skill: u.skill, jump: u.jump,
+      // Gear is chosen for the first stat. Pieces that have both give the second one half as much.
+      second: u.second && { unitStat: u.base2, buff: u.buff2, focus: u.focus2, leader: leader(u.second), geared: geared(u.base2, u.flat2, s.gear / 2) },
       m: [
-        u.mod + u.boost,
-        CAP.lb + Math.max(u.lb, s.lb) + s.lbField,
+        modifier(form, s),
+        u.skill ? 0 : CAP.lb + Math.max(u.lb, s.lb) + s.lbField,
         u.evocation ? CAP.evokeMagic : CAP.killer + Math.max(u.killer, s.killer),
         u.evocation ? CAP.evokeDamage + u.evoke : 0,
         helped && element >= 0 ? form.a[element] : Math.max(0, ...(form.e ?? ALL).map(e => form.a[e])),
         helped && !u.evocation ? s.field : 0, // amplify fields do not reach evocation damage
         u.imperil, s.roll, s.chain, u.buff, s.general, s.statOverdrive, u.focus,
-        u.stat % 2 ? s.leaderDefence : s.leader,
-        u.base, s.card,
-        (u.base + s.card) * up(passives) + Math.min(CAP.flat, u.flat) + s.gear,
+        leader(u.stat), u.base, s.card, geared(u.base, u.flat, s.gear),
       ],
     },
     party: [s.buff, helped ? s.amplify : 0, s.imperil, 0, s.defence],
   };
 }
 
-/** The unit's stronger form under these settings: { form, row, party, value }. */
-export function strongest(unit, setup, element = -1) {
-  return unit.d.map(form => {
-    const { row, party } = attack(form, setup, element);
-    return { form, row, party, value: burst(row, party) };
-  }).reduce((a, b) => (b.value > a.value ? b : a));
-}
+/** The unit's attacks under these settings, as they are in unit.d: { form, row, party, value }. */
+export const attacks = (unit, setup, element = -1) => unit.d.map(form => {
+  const { row, party } = attack(form, setup, element);
+  return { form, row, party, value: burst(row, party) };
+});
+
+/** The strongest of them. */
+export const strongest = (...of) => attacks(...of).reduce((a, b) => (b.value > a.value ? b : a));
 
 /** What more support would add, best first: [label, gain in percent]. */
 export function gains(row, party) {
   const u = effective(row, party), now = product(split(u));
   return [
-    ['+100% stat buff or leader skill', { stat: u.stat + u.unitStat + u.cardStat }],
+    ['+100% stat buff or leader skill', { stat: u.buffed }],
     ...row.plain ? [] : [['+100% elemental amplify', { amplify: u.amplify + 100 }]],
-    ['+100% limit burst damage', { lb: u.lb + 100 }],
+    ...row.skill ? [] : [['+100% limit burst damage', { lb: u.lb + 100 }]],
     [row.evocation ? '+100% evoke magic' : '+100% killer', { killer: u.killer + 100 }],
     ['+50% weapon imperil', { imperil: u.imperil + 50 }],
     ['+30% general amplify', { overdrive: u.overdrive + 30 }],
@@ -155,13 +169,13 @@ export const capped = (n, singleHit) => singleHit ? Math.min(HIT_CAP, n) : n;
 /** Calculator inputs for a unit, chosen so that the average equals its Max Burst number against the same enemy. */
 export function calculatorInputs(unit, setup, element) {
   const { form, row, party } = strongest(unit, setup, element);
-  const u = effective(row, party), { stat: scaling, evocation: evoke } = own(form);
-  const magical = scaling > 1;
-  const stat = Math.round(u.stat);
+  const u = effective(row, party), { stat: scaling, second, evocation: evoke } = own(form);
+  const magical = scaling > 1, hybrid = second > 0 && !evoke;
+  const [atk, mag] = (hybrid ? u.stats : magical ? [0, u.stat] : [u.stat, 0]).map(Math.round);
   return {
-    type: evoke ? 'evoke' : magical ? 'magical' : 'physical', level: u.level, atk: magical ? 0 : stat, mag: magical ? stat : 0, mod: u.base,
+    type: evoke ? 'evoke' : hybrid ? 'hybrid' : magical ? 'magical' : 'physical', level: u.level, atk, mag, mod: u.base,
     vmin: u.variance, vmax: u.variance, amplify: u.amplify + u.field, imperil: u.imperil, lb: u.lb,
-    killer: evoke ? 0 : u.killer, jump: 0, evoMag: evoke ? u.killer : 0, evoDamage: u.evoDamage,
+    killer: evoke ? 0 : u.killer, jump: u.jump, evoMag: evoke ? u.killer : 0, evoDamage: u.evoDamage,
     chain: u.chain, overdrive: u.overdrive, bonus: 0,
   };
 }

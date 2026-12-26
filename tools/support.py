@@ -2,9 +2,9 @@
 can be used, where it comes from and what it needs. `support(game, forms)` gives the entries for docs/support.json."""
 import re
 
-from game import ACTIVE_LINKS, BURST, IS_SHIFT, LEVEL, NEEDS, PARAMS, PASSIVE, RARITY, REWARDS, SCOPE, SERIES, TYPES, VISION, Effect, num, tidy
+from game import ACTIVE_LINKS, BURST, IS_SHIFT, LEVEL, NEEDS, PARAMS, PASSIVE, RARITY, REWARDS, SCOPE, SERIES, SHIFT, TYPES, VISION, Effect, num, tidy
 
-COUNT, SHIFT = 'oPD4yL58', 'rZhG3M4b'
+COUNT = 'oPD4yL58'
 KINDS = ('stat', 'amp', 'field', 'lbmod', 'lbdmg', 'imbue', 'killer', 'statfield', 'lbfield',
          'mirage', 'general', 'physical', 'magical', 'barrier', 'break', 'imperil', 'ifield', 'weapon')
 FOREVER = 99
@@ -172,7 +172,7 @@ def effects(game, unit):
         elif e.kind == '72':  # a better limit burst
             bursts.append((e.text(1), use.needs))
 
-    super_burst = unit[IS_SHIFT] == '1' and game.shifts.get(unit.get(SHIFT), ('', ''))[0] == 'super'
+    super_burst = game.lasts_for_burst(unit)
     bursts, abilities = [(unit[BURST], ())], []
     for s, needs in roots(game, unit):
         row = game.abilities.get(s) or {}

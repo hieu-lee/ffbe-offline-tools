@@ -6,6 +6,7 @@ import json
 import re
 import sys
 
+import burst
 import sheet
 from build import ELEMENTS, ROOT
 from game import GROUP, SERIES, Game
@@ -37,7 +38,7 @@ def main(xlsx, tables):
     for tab in ('JP Units', 'GL Calcs'):
         rows = [(r, named[r['name']].get('d', [])) for r in sheet.ranking(tabs[tab])['rows']]
         report(f'{tab}, base stat', [(r['name'], r['m'][14], sorted({f['v'][3] for f in forms})) for r, forms in rows])
-        report(f'{tab}, limit burst modifier', [(r['name'], r['m'][0], [f['v'][0] + f['v'][1] for f in forms]) for r, forms in rows])
+        report(f'{tab}, modifier', [(r['name'], r['m'][0], [f['v'][0] + f['v'][1] + sum(f['v'][17:18]) * burst.MP for f in forms]) for r, forms in rows])
 
     found, head = [], {}
     for r in range(3, 104):

@@ -1,6 +1,6 @@
 // Team builder: the best damage dealers for a filter, and the support that covers the chosen party.
 import { fieldsFor, leadersFor, overdrivesFor } from '../advice.js';
-import { own, short, strongest } from '../calc.js';
+import { short, strongest } from '../calc.js';
 import { data, dealers, elementFor, elementIndex, keyName, link, roster, set, setup, state, unitLink } from '../store.js';
 import { KINDS, ROLES, coverage, loadSupport } from '../support.js';
 import { amplifyLimit, filters, forAnyOf, fx, h, icon, line, refreshLinks, settings, sprite, title, unitInput } from '../ui.js';
@@ -53,7 +53,7 @@ export default function team() {
     for (const [panel, path, tab] of more) panel.more.href = link(path, { k: tab, t: tab && state.t });
     all.hidden = !ranked.length;
 
-    const ids = units => units.map(u => u.id).join(), key = `${state.from} ${e} ${ids(shown.map(x => x.unit))} ${members.map(u => u.id)} ${attackers.map(x => own(x.form).shift)} ${ready}`;
+    const ids = units => units.map(u => u.id).join(), key = `${state.from} ${e} ${ids(shown.map(x => x.unit))} ${members.map(u => u.id)} ${attackers.map(x => x.unit.d.indexOf(x.form))} ${ready}`;
     if (key === drawn) { // only a setting changed: same units, new numbers
       shown.forEach((x, i) => { cards.children[i].lastChild.textContent = short(x.value); });
       refreshLinks(node);
@@ -113,7 +113,7 @@ export default function team() {
       h('h1', { tabindex: -1 }, 'Build your team'),
       h('p', null, 'Pick an element, a category, or both. You get the strongest units for it, and the leaders, fields and overdrives that boost them.'),
       bar),
-    heading, h('p', { class: 'note' }, 'The gold number is Max Burst: the damage of one limit burst with every boost up. Qa stands for quadrillion.'),
+    heading, h('p', { class: 'note' }, 'The gold number is Max Burst: the damage of the unit’s strongest turn, a limit burst or other skills, with every boost up. Qa stands for quadrillion.'),
     count, cards, h('p', { class: 'center' }, all), options,
     h('section', { class: 'panel' }, title('Your party'), slots, h('div', { class: 'tools' }, h('label', null, 'Add any unit', add), names)),
     h('h2', { class: 'bar' }, h('span', null, 'What your party covers')),

@@ -10,7 +10,7 @@ from itertools import product
 from pathlib import Path
 
 UNIT_ID, SERIES, GROUP = '3HriTp6B', 'woghJa61', 'JPW8Vs40'  # GROUP joins the two Brave Shift forms
-IS_SHIFT, RARITY, VISION, MAX_LEVEL = 'I3SKJ4q0', '9fW0TePj', '5Mgpv8hJ', 'aU3o2D4t'  # VISION: 1 = NV, 2 = NV+
+IS_SHIFT, SHIFT, RARITY, VISION, MAX_LEVEL = 'I3SKJ4q0', 'rZhG3M4b', '9fW0TePj', '5Mgpv8hJ', 'aU3o2D4t'  # VISION: 1 = NV, 2 = NV+
 CATEGORY, BURST, LEADER = 'GPUkhv72', 'PR2HIc71', 'Uv6Rj1b0'
 STATS = ('o7Ynu1XP', '6tyb58Kc', 'Y9H6TWnv', 'sa8Ewx3H')  # ATK DEF MAG SPR: "lowest,highest,pots,limit break pots"
 REWARDS = ('9mu4boy7', 'C74EmZ1I')  # Trust Master and Super Trust Master reward, "kind:id:..."
@@ -93,7 +93,7 @@ class Game:
         self.burst_owners = {u[BURST]: self.names[uid] for uid, u in self.units.items() if uid in self.names}
         self.skill_names = {**self.texts('ABILITY_NAME'), **self.texts('MAGIC_NAME')}
         # Brave Shift: turns until it is ready, turns it lasts, turns of cooldown. A "super" form only lasts for its limit burst.
-        self.shifts = {r['rZhG3M4b']: ({'0': 'shift', '3': 'super'}.get(r['4fbM3gWc'], ''), [int(x) for x in r['f7yISEz8'].split(':') if x])
+        self.shifts = {r[SHIFT]: ({'0': 'shift', '3': 'super'}.get(r['4fbM3gWc'], ''), [int(x) for x in r['f7yISEz8'].split(':') if x])
                        for r in self.rows('NV_SHIFT')}
 
     def rows(self, table):
@@ -118,16 +118,17 @@ class Game:
         """EX bonus rows; both Brave Shift forms share those of the base form."""
         return self.ex_bonus[self.units.get(unit[GROUP], unit)[SERIES]]
 
-    def skills(self, unit):
-        """Ids of everything a fully raised unit knows, each in its highest enhancement."""
+    def skills(self, unit, bonus=True):
+        """Ids of everything a fully raised unit knows, each in its highest enhancement. Without `bonus` only what it learns by level."""
         out = []
         for r in self.learned[unit[SERIES]]:
             if int(r['2EusAP6T'] or 0) <= int(unit[RARITY]) and int(r.get(VISION) or 0) <= int(unit[VISION] or 0):
                 out += f"{r['1Zsh27mS']},{r['i6kc1jN0']}".split(',')
-        out += [r['xHZj7Va5'] for r in self.bonuses(unit) if r['xm7c08IS'] == '7']
-        # Hidden skills come in steps that replace each other; "0" marks the last one.
-        steps = [self.hidden.get(r['uNQgv5QM'], {}) for r in self.hidden_of[unit[SERIES]]]
-        out += [r['ULAYukCb'] for r in steps if r.get('kjK5eW55') == '0']
+        if bonus:
+            out += [r['xHZj7Va5'] for r in self.bonuses(unit) if r['xm7c08IS'] == '7']
+            # Hidden skills come in steps that replace each other; "0" marks the last one.
+            steps = [self.hidden.get(r['uNQgv5QM'], {}) for r in self.hidden_of[unit[SERIES]]]
+            out += [r['ULAYukCb'] for r in steps if r.get('kjK5eW55') == '0']
         upgrades = self.upgrades[unit[SERIES]]
         for i, s in enumerate(out):
             seen = set()
@@ -136,6 +137,13 @@ class Game:
                 s = upgrades[s]
             out[i] = s
         return [s for s in dict.fromkeys(out) if s and s != '0']
+
+    @staticmethod
+    def split(row, params, needs=''):
+        """The effects of one skill."""
+        params, scopes = params.split('@'), (row.get(SCOPE) or '').split('@')
+        for i, kind in enumerate(row[TYPES].split('@')):
+            yield Effect(kind, (params[i] if i < len(params) else '').split(','), scopes[min(i, len(scopes) - 1)], row.get(PASSIVE) == '1', needs)
 
     def effects(self, skill, seen, needs='', burst=False):
         """All effects of a skill and of the skills it starts or unlocks. `burst`: it is a limit burst, even if an ability has the same id."""
@@ -147,30 +155,28 @@ class Game:
             return
         needs = needs or row.get(NEEDS, '')
         burst = row is self.bursts.get(skill)
-        params = (self.burst_params[skill] if burst else row[PARAMS]).split('@')
-        scopes = (row.get(SCOPE) or '').split('@')
-        passive = row.get(PASSIVE) == '1'
-        for i, kind in enumerate(row[TYPES].split('@')):
-            e = Effect(kind, (params[i] if i < len(params) else '').split(','), scopes[min(i, len(scopes) - 1)], passive, needs)
+        for e in self.split(row, self.burst_params[skill] if burst else row[PARAMS], needs):
             yield e
-            if passive and kind == '10007' and not (e[3] and e[2] < 100):
+            if e.passive and e.kind == '10007' and not (e[3] and e[2] < 100):
                 continue  # unlocked by a morale the unit does not start with
-            for index in (PASSIVE_LINKS if passive else ACTIVE_LINKS).get(kind, ()):
+            for index in (PASSIVE_LINKS if e.passive else ACTIVE_LINKS).get(e.kind, ()):
                 for linked in e.text(index).split('&'):
                     if linked not in ('0', '-1', ''):
                         yield from self.effects(linked, seen, needs)
 
-    def kit(self, unit):
-        """Effects of the whole unit. Those that need other gear than its own Trust Master rewards are left out."""
+    @staticmethod
+    def usable(unit):
+        """A test for the condition of a skill: it must not need other gear than the unit's own Trust Master rewards."""
         own = [':'.join(unit.get(k, '').split(':')[:2]) for k in REWARDS]
+        return lambda needs: not needs or any(r and re.search(rf'6@{r}\b', needs) for r in own)
+
+    def kit(self, unit):
+        """Effects of the whole unit that it can use without other gear than its own."""
+        usable = self.usable(unit)
         seen, out = set(), []
-
-        def usable(e):
-            return not e.needs or any(r and re.search(rf'6@{r}\b', e.needs) for r in own)
-
         for skill in self.skills(unit):
-            out += filter(usable, self.effects(skill, seen))
-        return out + list(filter(usable, self.effects(self.burst_of(unit, out), seen, burst=True)))
+            out += (e for e in self.effects(skill, seen) if usable(e.needs))
+        return out + [e for e in self.effects(self.burst_of(unit, out), seen, burst=True) if usable(e.needs)]
 
     @staticmethod
     def burst_of(unit, kit):
@@ -191,103 +197,9 @@ class Game:
             sum(int(r['3X2V5mxS'].split(',')[order]) for r in self.ex_steps[unit[GROUP]]) + \
             sum(int(r['xHZj7Va5']) * int(r['es0Yun3Z']) for r in self.bonuses(unit) if r['xm7c08IS'] == str(order + 1))
 
-    def burst_damage(self, burst):
-        """(modifier, stat index, evoke?, effect types) of the limit burst at its highest level; None when it deals
-        no damage that the formula covers (hybrid, HP or MP based, mixed MAG/SPR evocation)."""
-        row = self.bursts[burst]
-        magical = row[CLASS] == '2'
-        total, stats, kinds = 0, set(), set()
-        for kind, text in zip(row[TYPES].split('@'), self.burst_params[burst].split('@')):
-            p = Effect(kind, text.split(','), '1', False, '')
-            stat = 0
-            if kind == '1':
-                mod = p[7] * (p[6] / 100 if p[6] else 1)
-            elif kind == '15':
-                mod, stat = p[6], 2
-            elif kind in ('21', '70'):  # ignores part of DEF or SPR
-                mod, stat = p[3] / (1 - min(abs(p[4]), 99) / 100), 0 if kind == '21' else 2
-            elif kind in ('102', '103'):
-                mod, stat = p[3], 1 if kind == '102' else 3
-            elif kind in ('72', '126'):
-                # The first use already has one step, and each use adds one more, up to (times - 1). One use per turn: turn 5 counts.
-                base, step, times = (p[3], p[4], p[6]) if kind == '72' else (p[4], p[5], p[7])
-                mod = base + step * min(times, 5)
-                stat = 2 if kind == '72' else max(int(p[1]) - 1, 0)
-            elif kind in ('52', '134'):
-                mod = p[5]
-            elif kind == '1016':
-                if not p[3]:
-                    return None  # ATK and MAG at once
-                mod, stat = p[1], int(p[3]) - 1
-            elif kind in ('124', '1024'):
-                share = p.text(10 if kind == '124' else 3)  # "100:0" all from MAG, "0:100" all from SPR
-                if share not in ('100:0', '0:100'):
-                    return None
-                stat = 2 if share == '100:0' else 3
-                mod = p[stat + 6] if kind == '124' else p[1]
-            elif kind in ('40', '41', '9', '10', '22', '23', '25', '42', '43', '81', '105', '112', '113'):
-                return None
-            else:
-                continue
-            total += mod / 100
-            stats.add(stat)
-            kinds.add(kind)
-        if not total or len(stats) != 1:
-            return None
-        return total, stats.pop(), bool(kinds & {'124', '1024'}), kinds
-
-    def damage(self, unit, other=None):
-        """Everything of the unit's own that the Max Burst formula uses, or None. `other` is its other Brave Shift form:
-        buffs stay when a unit shifts, so those of both forms count. Passives and stored MAG do not carry over."""
-        kit = self.kit(unit)
-        burst = self.burst_of(unit, kit)
-        hit = self.burst_damage(burst)
-        if not hit:
-            return None
-        mod, stat, evoke, kinds = hit
-        attack_class = self.bursts[burst][CLASS]
-        kit = [(e, True) for e in kit] + [(e, False) for e in (self.kit(other) if other else [])]
-        # The game adds up every active limit burst boost. Assumed: one with the same key (parameter 6) replaces the old.
-        boosts = defaultdict(float)
-        flat = lb = killer = buff = focus = imperil = evoke_buff = 0
-        amplify = [0] * 8
-        for e, mine in kit:
-            if e.passive:
-                if mine and e.kind == '89':
-                    flat += e[stat + 1]
-                continue
-            if e.on_self:
-                if e.kind in ('171', '1023'):  # 1023 grows with morale; its fixed part counts
-                    listed, only_class, only_kinds = e.text(1), e.text(2), e.text(3)
-                    if (listed == '0' or {unit[BURST], burst} & set(listed.split('&'))) and only_class in ('0', attack_class) and \
-                            (only_kinds == '0' or kinds & set(only_kinds.split('&'))):
-                        key = e.text(6) if e.kind == '171' else 'morale'
-                        boosts[key] = max(boosts[key], e[4] / 100)
-                elif e.kind == '120':
-                    lb = max(lb, e[1])
-                elif e.kind == '149' and e.text(1) == '0':
-                    amplify = [max(a, num(x)) for a, x in zip(amplify, e.text(2).split('&') + ['0'] * 8)]
-                elif e.kind == ('93' if attack_class == '2' else '92'):
-                    killer = max([killer] + [num(x[2:]) for x in e.params[:8] if x.startswith('0&')])
-                elif e.kind == '3':
-                    buff = max(buff, e[stat + 1])
-                elif mine and e.kind == '90' and stat == 2:  # stored MAG; stored ATK only helps normal attacks
-                    focus = max(focus, e[2])
-                elif e.kind == '172':
-                    evoke_buff = max(evoke_buff, e[1])
-            elif e.on_enemy and e.kind == '163':
-                imperil = max(imperil, e[3])
-        base = self.base_stat(unit, stat)
-        elements = [i for i, x in enumerate(self.bursts[burst][BURST_ELEMENTS].split(',')) if x == '1']
-        if not elements and attack_class != '2':
-            elements = None  # a physical attack without an element takes that of the weapon; magic never does
-        return {
-            'mod': tidy(mod), 'boost': tidy(sum(boosts.values())), 'stat': stat, 'base': base, 'flat': tidy(flat),
-            'level': int(unit[MAX_LEVEL]), 'plus': int(unit[VISION] == '2'), 'lb': tidy(lb), 'killer': tidy(killer),
-            'buff': tidy(buff), 'focus': tidy(focus), 'imperil': tidy(imperil), 'amplify': [tidy(a) for a in amplify],
-            'evocation': int(evoke), 'evoke': tidy(evoke_buff) if evoke else 0,
-            'shift': int(unit[IS_SHIFT] == '1'), 'elements': elements, 'burst': self.burst_names.get(burst, ''),
-        }
+    def lasts_for_burst(self, unit):
+        """Whether the form ends with its limit burst (a "super limit burst")."""
+        return unit[IS_SHIFT] == '1' and self.shifts.get(unit.get(SHIFT), ('',))[0] == 'super'
 
     # ---------- support ----------
 

@@ -9,13 +9,15 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 import art
+import burst
 import sheet
 import support
 from game import CATEGORY, GROUP, IS_SHIFT, RARITY, SERIES, UNIT_ID, VISION, Game
 
 ROOT = Path(__file__).parent.parent
 ELEMENTS = ['Fire', 'Ice', 'Lightning', 'Water', 'Wind', 'Earth', 'Light', 'Dark']
-DAMAGE = ['mod', 'boost', 'stat', 'base', 'flat', 'level', 'plus', 'lb', 'killer', 'buff', 'focus', 'imperil', 'evocation', 'evoke', 'shift']
+DAMAGE = ['mod', 'boost', 'stat', 'base', 'flat', 'level', 'plus', 'lb', 'killer', 'buff', 'focus', 'imperil', 'evocation', 'evoke', 'shift',
+          'skill', 'twice', 'mp', 'jump', 'second', 'base2', 'flat2', 'buff2', 'focus2']
 
 
 NOT_OBTAINABLE = {'347000107'}  # Aya Brea (Fire): in the tables, but no summon, event, mission or story gives this unit
@@ -52,13 +54,15 @@ def describe(game, base, forms):
            'e': sorted(int(k[1]) for k in keys if re.fullmatch(r'e\d', k)), 'c': [k for k in keys if not re.fullmatch(r'e\d', k)]}
     hits = []
     for form in forms if vision else []:
-        d = game.damage(form, next((f for f in forms if f is not form), None))
-        if d:
-            hits.append({'v': [d[k] for k in DAMAGE], 'a': d['amplify'], 'b': d['burst']})
+        for d in burst.attacks(game, form, next((f for f in forms if f is not form), None)):
+            values = [d.get(k, 0) for k in DAMAGE]
+            while not values[-1]:
+                values.pop()
+            hits.append({'v': values, 'a': d['amplify'], 'b': d['name']})
             if d['elements'] is not None:
                 hits[-1]['e'] = d['elements']  # missing: the weapon decides
     if hits:
-        out['d'] = hits  # one per Brave Shift form; the site takes the stronger one
+        out['d'] = hits  # the site takes the strongest one
     leader = {}
     for form in forms:
         for keys, value in game.leader(form):

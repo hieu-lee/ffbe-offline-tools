@@ -47,7 +47,9 @@ test('values decoded from the game agree with those the players collected in the
 
 test('decoded limit bursts: growing ones, boosts for one form only, SPR evocation', () => {
   assert.deepEqual(data.values, OWN); // both sides read the compact lists in the same order
-  const forms = name => unit(name).d.map(own).map(f => [f.mod, f.boost]);
+  const forms = name => unit(name).d.map(own).filter(f => !f.skill).map(f => [f.mod, f.boost]);
+  // a boost counts for both damage effects of a limit burst: the sheet has 590 for 2B
+  assert.deepEqual(forms('2B -Neo Vision-')[0], [420, 170]);
   // 260 + 110 on the first use, one more step on the second
   assert.deepEqual(forms('Flaring Aether Rain')[1], [480, 101]);
   // 120 and 100 count for both forms, the morale boost (+1) names only the first one's limit burst
@@ -57,6 +59,60 @@ test('decoded limit bursts: growing ones, boosts for one form only, SPR evocatio
   assert.equal(forms('Cid').some(([mod, boost]) => mod + boost === 50), true);
   // a damage field is set by one unit and helps its whole category
   assert.deepEqual(unit('Ultimate Power Rain').o, [['savior', 'Damage field', 50, 0]]);
+});
+
+test('every Neo Vision unit has a number, with the turn that does the most damage', () => {
+  assert.deepEqual(data.units.filter(u => u.v && !u.d).map(u => u.n), []);
+  const best = name => {
+    const { form } = strongest(unit(name), DEFAULTS), f = own(form);
+    return [form.b, f.mod + f.boost, f.skill, f.twice, form.e];
+  };
+  // the total modifiers of these are in the sheet, too: 1850 without half of DEF and two weapons; 4 casts of 1650; 4 of 1250
+  assert.deepEqual(best('Expert Sharpshooter Irvine'), ['Hyper Shot', 7400, 1, 1, undefined]);
+  assert.deepEqual(best('Supreme Deva Akstar'), ['Quadruple Blade Art: Devastation Slash ×4', 6600, 1, 0, undefined]);
+  assert.deepEqual(best('Little Great Mage Popoi').slice(1), [5000, 1, 0, [0]]);
+  // 4 x (72 + 500 trust gear + 20 passive + 30 buff)
+  assert.deepEqual(best("Dark Fina -Warrior's Prayer-"), ['Quadruple Black Magic: Darkga ×4', 2488, 1, 0, [7]]);
+  // three casts that only boost the last one: (800 + 350 from limit bursts + 250) without half of SPR
+  assert.deepEqual(best('Mage Popp'), ['Quadruple Ability (Popp): I can do it now!, Of course I can!, Here goes nothing!, Medroa', 2800, 1, 0, [0, 1]]);
+  // the cast before the last one stores MAG for it
+  assert.equal(own(strongest(unit('Mage Popp'), DEFAULTS).form).focus, 300);
+  // stored in an earlier turn: 300% for one of four casts
+  assert.equal(own(unit('Lady Shantotto').d.find(form => form.b === 'Quadruple Black Magic: Darkga ×4')).focus, 75);
+  assert.equal(best('Azure Blade of Oath Lasswell')[2], 0); // a limit burst is still the best of most units
+  const turns = name => unit(name).d.map(form => form.b);
+  assert.deepEqual(best('Lion').slice(0, 2), ['Triple Pirate Daughter: Trick Attack (Lion), Sneak Attack (Lion), Pirate Pummel', 3050]); // a Light weapon for a Light skill
+  assert.ok(!turns('Paladin Sylvie').some(b => b.includes('Stone'))); // unlocked for other allies only
+  // its command for four casts excludes the strongest spell, whatever its level
+  assert.ok(!turns('Poron').some(b => /Quadruple.*(Mezoragon|Mahiaros)/.test(b)));
+  assert.ok(turns('Gau').includes('Triple Wild Child: Cat Scratch ×3')); // unlocked by an ability with random results
+  assert.ok(turns('Serge').includes('Luminaire') && !turns('Serge').some(b => /Luminaire ×/.test(b))); // needs 5000 of the 6000 the gauge holds
+});
+
+test('skills that turn MP into damage, jumps and attacks with two stats', () => {
+  const attackOf = (name, b) => own(unit(name).d.find(form => form.b === b));
+  assert.equal(attackOf('Deity of War Taivas', 'Ultimative Blinke').mp, 1);
+  assert.equal(attackOf('Ronso Warrior Kimahri', 'Ronso Jump+').jump, 550);
+  // a hit of 500 + 180 and a jump of 50 + 180, both twice: +500% for the jump only
+  const freya = attackOf('Dragon Knight Freya', "Rain Dragon's Vault");
+  assert.equal(Math.round((freya.mod + freya.boost) * (1 + freya.jump / 100)), 2 * 680 + 2 * 230 * 6);
+  const kall = attackOf('Kall', 'Isberg Klinga'); // 195000 for ATK and MAG in the table
+  assert.deepEqual([kall.mod, kall.stat, kall.second, kall.focus, kall.focus2], [1950, 0, 2, 0, 300]);
+
+  const near = (a, b) => assert.ok(Math.abs(a / b - 1) < 1e-9, `${a} ${b}`);
+  const setup = { ...DEFAULTS, gear: 5000, card: 200, leader: 1250, mp: 6000 };
+  const hit = (extra, v = [100, 0, 0, 800, 1000, 100, 0, 0, 0, 0, 0, 0, 0, 0, 0]) => {
+    const { row, party } = attack({ v: [...v, ...extra], a: Array(8).fill(0) }, setup);
+    return burst(row, party);
+  };
+  const lb = hit([]);
+  near(hit([1]), lb / 9); // 300% + 300% + 200% limit burst damage do not help a skill
+  near(hit([1, 0, 0.5]), lb / 9 * 31); // 100 + 0.5 x 6000 MP
+  near(hit([1, 1, 0, 600]), lb / 9 * 7);
+  // ATK 1000 x 5 + 1000 + 5000 gear + 1000 x 21.5; MAG 700 x 5 + 500 + half the gear + 700 x 21.5
+  near(hit([0, 0, 0, 0, 2, 500, 500]), lb * (32500 ** 2 + 21550 ** 2) / 2 / 32500 ** 2);
+  // its own MAG buff is 100% better than that of the party, and 300% MAG are stored
+  near(hit([0, 0, 0, 0, 2, 500, 500, 700, 300]), lb * (32500 ** 2 + (21550 + 700 * 4) ** 2) / 2 / 32500 ** 2);
 });
 
 test('decoded leader for a category the game does not name', () => {
@@ -120,6 +176,10 @@ test('what would raise the damage most', () => {
     '+100% stat buff or leader skill': 10.8, // 1900 to 2000, squared
   });
   assert.deepEqual(list.map(x => x[1]), list.map(x => x[1]).toSorted((a, b) => b - a));
+  assert.ok(!gains({ ...row, skill: 1 }, [0, 0, 0, 0, 1]).some(([label]) => label === '+100% limit burst damage'));
+  // with a second stat of 1000 + 100 x 900%: both rise by 100
+  const both = gains({ ...row, second: { unitStat: 90, geared: 1000, leader: 0, buff: 0, focus: 0 } }, [0, 0, 0, 0, 1]);
+  assert.equal(Number(both.find(([label]) => label.includes('stat buff'))[1].toFixed(2)), 10.8);
   assert.ok(gains({ ...row, evocation: 1 }, [0, 0, 0, 0, 1]).some(([label]) => label === '+100% evoke magic'));
   assert.ok(!gains({ ...row, plain: true }, [0, 0, 0, 0, 1]).some(([label]) => label === '+100% elemental amplify'));
 });
